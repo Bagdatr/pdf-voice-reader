@@ -1,0 +1,1265 @@
+Task: 008
+Started: 2026-11-09T19:23:26.000Z
+Finished: 2026-11-09T19:26:28.601Z
+Exit code: 0
+Result file written: true
+
+icereader\app\ui\MainViewModel.kt:8:import com.pdfvoicereader.app.speech.ReaderHolder
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:18:import kotlinx.coroutines.flow.MutableStateFlow
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:38:class MainViewModel(app: Application) : AndroidViewModel(app) {
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:39:    private val engine = ReaderHolder.engine(app)
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:42:    private val mutableState = MutableStateFlow(ReaderState())
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:47:    private var restorePending: LibraryEntry? = null
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:78:    fun choose(uri: Uri) {
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:84:        restorePending = state.value.library.firstOrNull { it.uri == newUri }
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:86:            ReaderHolder.title = getFileName(uri)
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:112:                        restorePending?.let { saved ->
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:115:                                restorePending = null
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt:180:        if (restorePending != null) return
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt; Write-Output "`n--- Chunk ---"; Get-Content app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt; Write-Output "`n--- Speech ---"; Get-Content app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 757ms:
+package com.pdfvoicereader.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.pdfvoicereader.app.pdf.PdfTextExtractor
+import com.pdfvoicereader.app.speech.ReaderHolder
+import com.pdfvoicereader.app.speech.SpeechState
+import com.pdfvoicereader.app.speech.PlaybackService
+import com.pdfvoicereader.app.text.Chunk
+import com.pdfvoicereader.app.text.PageNavigator
+import com.pdfvoicereader.app.text.SentenceChunker
+import com.pdfvoicereader.app.text.TextCleaner
+import com.pdfvoicereader.app.settings.SettingsStore
+import com.pdfvoicereader.app.settings.SpeedRange
+import com.pdfvoicereader.app.settings.VoiceOption
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import com.pdfvoicereader.app.library.LibraryEntry
+import com.pdfvoicereader.app.library.LibraryStore
+import kotlinx.coroutines.runBlocking
+
+data class ReaderState(
+    val fileName: String? = null,
+    val status: String? = null,
+    val pages: Int = 0,
+    val characters: Int = 0,
+    val extractionMs: Long = 0,
+    val chunks: List<Chunk> = emptyList(),
+    val library: List<LibraryEntry> = emptyList(),
+    val speech: SpeechState = SpeechState()
+)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val engine = ReaderHolder.engine(app)
+    private val settingsStore = SettingsStore(app)
+    private val libraryStore = LibraryStore(app)
+    private val mutableState = MutableStateFlow(ReaderState())
+    val state: StateFlow<ReaderState> = mutableState
+    private var extractionJob: Job? = null
+    private var generation = 0
+    private var currentUri: String? = null
+    private var restorePending: LibraryEntry? = null
+    private var lastSavedAt = 0L
+    private var lastObservedIndex = 0
+
+    init {
+        viewModelScope.launch { mutableState.value = mutableState.value.copy(library = libraryStore.load()) }
+        viewModelScope.launch {
+            var applied = false
+            engine.state.collect {
+                mutableState.value = mutableState.value.copy(speech = it)
+                if (it.ready && !applied) {
+                    val saved = settingsStore.settings.first()
+                    engine.setRate(saved.rate)
+                    saved.voiceName?.let(engine::setVoice)
+                    applied = true
+                }
+            }
+        }
+        viewModelScope.launch {
+            engine.state.collect {
+                val previous = lastObservedIndex
+                mutableState.value = mutableState.value.copy(speech = it)
+                if (it.currentIndex != previous) {
+                    lastObservedIndex = it.currentIndex
+                    if (System.currentTimeMillis() - lastSavedAt >= 3000) savePosition()
+                }
+                if (!it.playing && mutableState.value.chunks.isNotEmpty()) savePosition()
+            }
+        }
+    }
+
+    fun choose(uri: Uri) {
+        extractionJob?.cancel()
+        val myGeneration = ++generation
+        val newUri = uri.toString()
+        // Do not save positions until the new document is loaded.
+        currentUri = null
+        restorePending = state.value.library.firstOrNull { it.uri == newUri }
+        extractionJob = viewModelScope.launch {
+            ReaderHolder.title = getFileName(uri)
+            val started = System.currentTimeMillis()
+            engine.load(emptyList())
+            engine.setLoading(true)
+            mutableState.value = ReaderState(fileName = getFileName(uri), status = "Loading page 0 of 0...", library = state.value.library, speech = state.value.speech)
+            currentUri = newUri
+            var index = 0
+            var characters = 0
+            val error = PdfTextExtractor(getApplication<Application>().contentResolver).extractPages(
+                uri,
+                onTotal = { total ->
+                    viewModelScope.launch {
+                        if (myGeneration != generation) return@launch
+                        mutableState.value = mutableState.value.copy(pages = total, status = "Loading page 0 of $total...")
+                    }
+                },
+                onPage = { page ->
+                    val cleaned = TextCleaner.clean(page.rawText)
+                    val newChunks = SentenceChunker.chunk(cleaned, page.number, index)
+                    index += newChunks.size
+                    characters += cleaned.length
+                    viewModelScope.launch {
+                        if (myGeneration != generation) return@launch
+                        val updated = state.value.chunks + newChunks
+                        mutableState.value = mutableState.value.copy(status = "Loading page ${page.number} of ${state.value.pages}...", characters = characters, chunks = updated)
+                        engine.append(newChunks)
+                        restorePending?.let { saved ->
+                            if (updated.size > saved.chunkIndex) {
+                                engine.restore(saved.chunkIndex, saved.charOffset)
+                                restorePending = null
+                            }
+                        }
+                    }
+                }
+            )
+            engine.setLoading(false)
+            if (error != null) {
+                mutableState.value = mutableState.value.copy(status = if (error is kotlinx.coroutines.CancellationException) null else "Could not open this PDF")
+            } else {
+                mutableState.value = mutableState.value.copy(
+                    status = if (index == 0) "No readable text found in this PDF" else "Ready: ${state.value.pages} pages, $index sentences",
+                    extractionMs = System.currentTimeMillis() - started
+                )
+            }
+        }
+    }
+
+    fun playPause() {
+        if (mutableState.value.speech.playing) {
+            engine.pause()
+            viewModelScope.launch { savePosition() }
+        } else {
+            if (mutableState.value.chunks.isNotEmpty()) PlaybackService.start(getApplication())
+            engine.play()
+        }
+    }
+
+    fun setRate(rate: Float, save: Boolean = true) {
+        engine.setRate(rate)
+        if (save) saveSettings()
+    }
+
+    fun voices(): List<VoiceOption> = com.pdfvoicereader.app.settings.VoiceOptions.build(engine.voices(), java.util.Locale.getDefault().toLanguageTag())
+
+    fun setVoice(name: String) {
+        engine.setVoice(name)
+        saveSettings()
+    }
+
+    fun preview() = engine.preview()
+
+    private fun saveSettings() {
+        viewModelScope.launch { settingsStore.save(state.value.speech.rate, state.value.speech.voiceName) }
+    }
+
+    fun previous() = engine.previous()
+
+    fun next() = engine.next()
+
+    fun nextPage() = engine.seekTo(PageNavigator.nextPageStart(mutableState.value.chunks, mutableState.value.speech.currentIndex))
+
+    fun previousPage() = engine.seekTo(PageNavigator.previousPageStart(mutableState.value.chunks, mutableState.value.speech.currentIndex))
+
+    fun goToPage(page: Int) {
+        if (page > 0) engine.seekTo(PageNavigator.firstIndexOfPage(mutableState.value.chunks, page))
+    }
+
+    fun openFromLibrary(entry: LibraryEntry) = choose(Uri.parse(entry.uri))
+
+    private suspend fun savePosition() {
+        val uri = currentUri ?: return
+        val chunks = state.value.chunks
+        if (chunks.isEmpty()) return
+        // Keep the saved position until it has been restored.
+        if (restorePending != null) return
+        val index = state.value.speech.currentIndex.coerceIn(chunks.indices)
+        val chunk = chunks[index]
+        val entry = LibraryEntry(uri, state.value.fileName ?: "PDF", index, engine.currentOffset(), chunk.page, state.value.pages, System.currentTimeMillis())
+        lastSavedAt = entry.lastOpened
+        libraryStore.upsert(entry)
+        mutableState.value = mutableState.value.copy(library = libraryStore.load())
+    }
+
+    private fun getFileName(uri: Uri): String {
+        return getApplication<Application>().contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else uri.lastPathSegment ?: "PDF"
+        } ?: uri.lastPathSegment ?: "PDF"
+    }
+
+    override fun onCleared() {
+        runBlocking { savePosition() }
+        super.onCleared()
+    }
+}
+
+--- Chunk ---
+package com.pdfvoicereader.app.text
+
+data class Chunk(val page: Int, val indexInDocument: Int, val text: String)
+
+--- Speech ---
+package com.pdfvoicereader.app.speech
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import com.pdfvoicereader.app.text.Chunk
+import com.pdfvoicereader.app.settings.SpeedRange
+import com.pdfvoicereader.app.settings.VoiceInfo
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
+
+data class SpeechState(
+    val ready: Boolean = false,
+    val offlineVoice: Boolean = false,
+    val currentIndex: Int = 0,
+    val playing: Boolean = false,
+    val ended: Boolean = false,
+    val rate: Float = SpeedRange.DEFAULT,
+    val voiceName: String? = null
+)
+
+class SpeechEngine(context: Context, private val onStateChanged: (Boolean, Boolean) -> Unit = { _, _ -> }) : TextToSpeech.OnInitListener {
+    private val tts = TextToSpeech(context, this)
+    private val mutableState = MutableStateFlow(SpeechState())
+    val state: StateFlow<SpeechState> = mutableState
+    @Volatile private var chunks = emptyList<Chunk>()
+    @Volatile private var loading = false
+    @Volatile private var waiting = false
+    private val lock = Any()
+    @Volatile private var stopped = false
+    @Volatile private var resumeOffset = 0
+    @Volatile private var spokenBase = 0
+    @Volatile private var latestWordOffset = 0
+
+    override fun onInit(status: Int) {
+        val ready = status == TextToSpeech.SUCCESS
+        if (ready) tts.language = Locale.getDefault()
+        val offline = ready && tts.voices.orEmpty().any {
+            it.locale.language == Locale.getDefault().language && !it.isNetworkConnectionRequired
+        }
+        mutableState.value = mutableState.value.copy(ready = ready, offlineVoice = offline)
+        onStateChanged(ready, offline)
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String) {
+                if (stopped) return
+                parseIndex(utteranceId)?.let {
+                    mutableState.value = mutableState.value.copy(currentIndex = it, playing = true)
+                }
+            }
+
+            override fun onRangeStart(utteranceId: String, start: Int, end: Int, frame: Int) {
+                if (parseIndex(utteranceId) == mutableState.value.currentIndex) {
+                    latestWordOffset = spokenBase + start
+                }
+            }
+
+            override fun onDone(utteranceId: String) {
+                val index = parseIndex(utteranceId) ?: return
+                if (stopped || index != mutableState.value.currentIndex) return
+                resumeOffset = 0
+                synchronized(lock) {
+                    if (index + 1 < chunks.size) {
+                        speakRange(index + 1, 0)
+                    } else if (loading) {
+                        waiting = true
+                        mutableState.value = mutableState.value.copy(currentIndex = index, playing = true, ended = false)
+                    } else {
+                        mutableState.value = mutableState.value.copy(currentIndex = index, playing = false, ended = true)
+                    }
+                }
+            }
+
+            override fun onError(utteranceId: String) {
+                mutableState.value = mutableState.value.copy(playing = false)
+            }
+        })
+    }
+
+    fun load(newChunks: List<Chunk>) {
+        stop()
+        chunks = newChunks
+        waiting = false
+        resumeOffset = 0
+        mutableState.value = mutableState.value.copy(currentIndex = 0, ended = false)
+    }
+
+    fun restore(index: Int, offset: Int) {
+        if (chunks.isEmpty()) return
+        stop()
+        mutableState.value = mutableState.value.copy(currentIndex = index.coerceIn(chunks.indices), ended = false)
+        resumeOffset = offset
+    }
+
+    fun currentOffset(): Int = if (mutableState.value.playing) latestWordOffset else resumeOffset
+
+    fun append(newChunks: List<Chunk>) {
+        if (newChunks.isEmpty()) return
+        synchronized(lock) {
+            val nextIndex = chunks.size
+            chunks = chunks + newChunks
+            if (waiting) {
+                waiting = false
+                speakRange(nextIndex, 0)
+            }
+        }
+    }
+
+    fun setLoading(value: Boolean) {
+        synchronized(lock) {
+            loading = value
+            // Loading ended while waiting for more text means the document is finished.
+            if (!value && waiting) {
+                waiting = false
+                mutableState.value = mutableState.value.copy(playing = false, ended = true)
+            }
+        }
+    }
+
+    fun play(fromIndex: Int = mutableState.value.currentIndex) {
+        if (chunks.isEmpty()) return
+        val index = if (mutableState.value.ended) 0 else fromIndex.coerceIn(chunks.indices)
+        val offset = if (index == mutableState.value.currentIndex) resumeOffset else 0
+        speakRange(index, offset)
+    }
+
+    fun setRate(rate: Float) {
+        val clamped = SpeedRange.clamp(rate)
+        tts.setSpeechRate(clamped)
+        mutableState.value = mutableState.value.copy(rate = clamped)
+        restartIfPlaying()
+    }
+
+    fun voices(): List<VoiceInfo> = tts.voices?.map {
+        VoiceInfo(it.name, it.locale.toLanguageTag(), !it.isNetworkConnectionRequired, it.quality)
+    }.orEmpty()
+
+    fun setVoice(name: String) {
+        val voice = tts.voices?.firstOrNull { it.name == name } ?: return
+        tts.setVoice(voice)
+        mutableState.value = mutableState.value.copy(voiceName = voice.name, offlineVoice = !voice.isNetworkConnectionRequired)
+        restartIfPlaying()
+    }
+
+    fun preview() {
+        val wasPlaying = mutableState.value.playing
+        if (wasPlaying) {
+            resumeOffset = latestWordOffset
+            stopped = true
+        }
+        tts.stop()
+        tts.speak("This is how this voice sounds.", TextToSpeech.QUEUE_FLUSH, null, "preview")
+        if (wasPlaying) mutableState.value = mutableState.value.copy(playing = false)
+    }
+
+    private fun restartIfPlaying() {
+        if (mutableState.value.playing && chunks.isNotEmpty()) {
+            val index = mutableState.value.currentIndex
+            val offset = latestWordOffset
+            stopped = true
+            tts.stop()
+            speakRange(index, offset)
+        }
+    }
+
+    private fun speakRange(index: Int, offset: Int) {
+        stopped = false
+        val safeOffset = offset.coerceIn(0, chunks[index].text.length)
+        spokenBase = safeOffset
+        latestWordOffset = safeOffset
+        mutableState.value = mutableState.value.copy(currentIndex = index, playing = true, ended = false)
+        val suffix = chunks[index].text.substring(safeOffset)
+        val id = if (safeOffset == 0) "chunk-$index" else "chunk-$index-from-$safeOffset"
+        tts.speak(suffix, TextToSpeech.QUEUE_FLUSH, null, id)
+    }
+
+    fun pause() {
+        waiting = false
+        resumeOffset = latestWordOffset
+        stopped = true
+        tts.stop()
+        mutableState.value = mutableState.value.copy(playing = false)
+    }
+
+    fun stop() {
+        waiting = false
+        stopped = true
+        tts.stop()
+        resumeOffset = 0
+        mutableState.value = mutableState.value.copy(playing = false)
+    }
+
+    fun next() = seekTo(mutableState.value.currentIndex + 1)
+
+    fun previous() = seekTo(mutableState.value.currentIndex - 1)
+
+    fun seekTo(index: Int) {
+        if (chunks.isEmpty()) return
+        val target = index.coerceIn(chunks.indices)
+        val wasPlaying = mutableState.value.playing
+        stopped = true
+        tts.stop()
+        resumeOffset = 0
+        mutableState.value = mutableState.value.copy(currentIndex = target, playing = false, ended = false)
+        if (wasPlaying) speakRange(target, 0)
+    }
+
+    private fun parseIndex(id: String): Int? {
+        return Regex("^chunk-(\\d+)(?:-from-\\d+)?$").matchEntire(id)?.groupValues?.get(1)?.toIntOrNull()
+    }
+
+    fun shutdown() = tts.shutdown()
+}
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\speech\ReaderHolder.kt
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+index ab7d573367d5cc218715b473b49eae0397f913f7..30711b284ea70847d471b3de348b39039d7a9dfb
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+@@ -1,11 +1,25 @@
+ package com.pdfvoicereader.app.speech
+ 
+ import android.content.Context
++import com.pdfvoicereader.app.text.Chunk
++
++data class LoadedDocument(
++    val uri: String,
++    val name: String,
++    val pages: Int,
++    val characters: Int,
++    val chunks: List<Chunk>,
++    val complete: Boolean,
++    val extractionMs: Long
++)
+ 
+ object ReaderHolder {
+     @Volatile
+     var title: String = "PDF Voice Reader"
+ 
++    @Volatile
++    var document: LoadedDocument? = null
++
+     private var sharedEngine: SpeechEngine? = null
+ 
+     @Synchronized
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 02be49029eb99052719b7da8971389adbf0a3397..6a9b422a24f2d736d3edc699d134f04b93e52a52
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -39,7 +39,7 @@
+     private val engine = ReaderHolder.engine(app)
+     private val settingsStore = SettingsStore(app)
+     private val libraryStore = LibraryStore(app)
+-    private val mutableState = MutableStateFlow(ReaderState())
++    private val mutableState = MutableStateFlow(ReaderState(speech = engine.state.value))
+     val state: StateFlow<ReaderState> = mutableState
+     private var extractionJob: Job? = null
+     private var generation = 0
+@@ -73,9 +73,17 @@
+                 if (!it.playing && mutableState.value.chunks.isNotEmpty()) savePosition()
+             }
+         }
++        ReaderHolder.document?.let { document ->
++            if (document.complete) applyLoadedDocument(document) else choose(Uri.parse(document.uri))
++        }
+     }
+ 
+     fun choose(uri: Uri) {
++        val loaded = ReaderHolder.document
++        if (loaded?.uri == uri.toString() && loaded.complete) {
++            applyLoadedDocument(loaded)
++            return
++        }
+         extractionJob?.cancel()
+         val myGeneration = ++generation
+         val newUri = uri.toString()
+@@ -88,6 +96,7 @@
+             engine.load(emptyList())
+             engine.setLoading(true)
+             mutableState.value = ReaderState(fileName = getFileName(uri), status = "Loading page 0 of 0...", library = state.value.library, speech = state.value.speech)
++            ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), 0, 0, emptyList(), false, 0)
+             currentUri = newUri
+             var index = 0
+             var characters = 0
+@@ -108,6 +117,7 @@
+                         if (myGeneration != generation) return@launch
+                         val updated = state.value.chunks + newChunks
+                         mutableState.value = mutableState.value.copy(status = "Loading page ${page.number} of ${state.value.pages}...", characters = characters, chunks = updated)
++                        ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, updated, false, 0)
+                         engine.append(newChunks)
+                         restorePending?.let { saved ->
+                             if (updated.size > saved.chunkIndex) {
+@@ -122,6 +132,9 @@
+             if (error != null) {
+                 mutableState.value = mutableState.value.copy(status = if (error is kotlinx.coroutines.CancellationException) null else "Could not open this PDF")
+             } else {
++                if (myGeneration == generation) {
++                    ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, state.value.chunks, true, System.currentTimeMillis() - started)
++                }
+                 mutableState.value = mutableState.value.copy(
+                     status = if (index == 0) "No readable text found in this PDF" else "Ready: ${state.value.pages} pages, $index sentences",
+                     extractionMs = System.currentTimeMillis() - started
+@@ -130,6 +143,18 @@
+         }
+     }
+ 
++    private fun applyLoadedDocument(document: com.pdfvoicereader.app.speech.LoadedDocument) {
++        currentUri = document.uri
++        mutableState.value = mutableState.value.copy(
++            fileName = document.name,
++            pages = document.pages,
++            characters = document.characters,
++            chunks = document.chunks,
++            extractionMs = document.extractionMs,
++            status = "Ready: ${document.pages} pages, ${document.chunks.size} sentences"
++        )
++    }
++
+     fun playPause() {
+         if (mutableState.value.speech.playing) {
+             engine.pause()
+
+codex
+The implementation now keeps the in-process document snapshot synchronized during extraction, restores completed snapshots without touching the speech engine, and initializes the UI from the engine’s current speech state. I’m running the two required Gradle checks now; if the environment blocks Gradle, I’ll report that as `DONE_UNVERIFIED` exactly as instructed.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command './gradlew test' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 18992ms:
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command './gradlew assembleDebug' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 9394ms:
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff -- app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt; git status --short' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 356ms:
+warning: in the working copy of 'app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt', LF will be replaced by CRLF the next time Git touches it
+diff --git a/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt b/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 30711b2..6a9b422 100644
+--- a/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
++++ b/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -1,35 +1,224 @@
+-package com.pdfvoicereader.app.speech
++package com.pdfvoicereader.app.ui
+ 
+-import android.content.Context
++import android.app.Application
++import android.net.Uri
++import androidx.lifecycle.AndroidViewModel
++import androidx.lifecycle.viewModelScope
++import com.pdfvoicereader.app.pdf.PdfTextExtractor
++import com.pdfvoicereader.app.speech.ReaderHolder
++import com.pdfvoicereader.app.speech.SpeechState
++import com.pdfvoicereader.app.speech.PlaybackService
+ import com.pdfvoicereader.app.text.Chunk
++import com.pdfvoicereader.app.text.PageNavigator
++import com.pdfvoicereader.app.text.SentenceChunker
++import com.pdfvoicereader.app.text.TextCleaner
++import com.pdfvoicereader.app.settings.SettingsStore
++import com.pdfvoicereader.app.settings.SpeedRange
++import com.pdfvoicereader.app.settings.VoiceOption
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.launch
++import com.pdfvoicereader.app.library.LibraryEntry
++import com.pdfvoicereader.app.library.LibraryStore
++import kotlinx.coroutines.runBlocking
+ 
+-data class LoadedDocument(
+-    val uri: String,
+-    val name: String,
+-    val pages: Int,
+-    val characters: Int,
+-    val chunks: List<Chunk>,
+-    val complete: Boolean,
+-    val extractionMs: Long
++data class ReaderState(
++    val fileName: String? = null,
++    val status: String? = null,
++    val pages: Int = 0,
++    val characters: Int = 0,
++    val extractionMs: Long = 0,
++    val chunks: List<Chunk> = emptyList(),
++    val library: List<LibraryEntry> = emptyList(),
++    val speech: SpeechState = SpeechState()
+ )
+ 
+-object ReaderHolder {
+-    @Volatile
+-    var title: String = "PDF Voice Reader"
++class MainViewModel(app: Application) : AndroidViewModel(app) {
++    private val engine = ReaderHolder.engine(app)
++    private val settingsStore = SettingsStore(app)
++    private val libraryStore = LibraryStore(app)
++    private val mutableState = MutableStateFlow(ReaderState(speech = engine.state.value))
++    val state: StateFlow<ReaderState> = mutableState
++    private var extractionJob: Job? = null
++    private var generation = 0
++    private var currentUri: String? = null
++    private var restorePending: LibraryEntry? = null
++    private var lastSavedAt = 0L
++    private var lastObservedIndex = 0
+ 
+-    @Volatile
+-    var document: LoadedDocument? = null
++    init {
++        viewModelScope.launch { mutableState.value = mutableState.value.copy(library = libraryStore.load()) }
++        viewModelScope.launch {
++            var applied = false
++            engine.state.collect {
++                mutableState.value = mutableState.value.copy(speech = it)
++                if (it.ready && !applied) {
++                    val saved = settingsStore.settings.first()
++                    engine.setRate(saved.rate)
++                    saved.voiceName?.let(engine::setVoice)
++                    applied = true
++                }
++            }
++        }
++        viewModelScope.launch {
++            engine.state.collect {
++                val previous = lastObservedIndex
++                mutableState.value = mutableState.value.copy(speech = it)
++                if (it.currentIndex != previous) {
++                    lastObservedIndex = it.currentIndex
++                    if (System.currentTimeMillis() - lastSavedAt >= 3000) savePosition()
++                }
++                if (!it.playing && mutableState.value.chunks.isNotEmpty()) savePosition()
++            }
++        }
++        ReaderHolder.document?.let { document ->
++            if (document.complete) applyLoadedDocument(document) else choose(Uri.parse(document.uri))
++        }
++    }
++
++    fun choose(uri: Uri) {
++        val loaded = ReaderHolder.document
++        if (loaded?.uri == uri.toString() && loaded.complete) {
++            applyLoadedDocument(loaded)
++            return
++        }
++        extractionJob?.cancel()
++        val myGeneration = ++generation
++        val newUri = uri.toString()
++        // Do not save positions until the new document is loaded.
++        currentUri = null
++        restorePending = state.value.library.firstOrNull { it.uri == newUri }
++        extractionJob = viewModelScope.launch {
++            ReaderHolder.title = getFileName(uri)
++            val started = System.currentTimeMillis()
++            engine.load(emptyList())
++            engine.setLoading(true)
++            mutableState.value = ReaderState(fileName = getFileName(uri), status = "Loading page 0 of 0...", library = state.value.library, speech = state.value.speech)
++            ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), 0, 0, emptyList(), false, 0)
++            currentUri = newUri
++            var index = 0
++            var characters = 0
++            val error = PdfTextExtractor(getApplication<Application>().contentResolver).extractPages(
++                uri,
++                onTotal = { total ->
++                    viewModelScope.launch {
++                        if (myGeneration != generation) return@launch
++                        mutableState.value = mutableState.value.copy(pages = total, status = "Loading page 0 of $total...")
++                    }
++                },
++                onPage = { page ->
++                    val cleaned = TextCleaner.clean(page.rawText)
++                    val newChunks = SentenceChunker.chunk(cleaned, page.number, index)
++                    index += newChunks.size
++                    characters += cleaned.length
++                    viewModelScope.launch {
++                        if (myGeneration != generation) return@launch
++                        val updated = state.value.chunks + newChunks
++                        mutableState.value = mutableState.value.copy(status = "Loading page ${page.number} of ${state.value.pages}...", characters = characters, chunks = updated)
++                        ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, updated, false, 0)
++                        engine.append(newChunks)
++                        restorePending?.let { saved ->
++                            if (updated.size > saved.chunkIndex) {
++                                engine.restore(saved.chunkIndex, saved.charOffset)
++                                restorePending = null
++                            }
++                        }
++                    }
++                }
++            )
++            engine.setLoading(false)
++            if (error != null) {
++                mutableState.value = mutableState.value.copy(status = if (error is kotlinx.coroutines.CancellationException) null else "Could not open this PDF")
++            } else {
++                if (myGeneration == generation) {
++                    ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, state.value.chunks, true, System.currentTimeMillis() - started)
++                }
++                mutableState.value = mutableState.value.copy(
++                    status = if (index == 0) "No readable text found in this PDF" else "Ready: ${state.value.pages} pages, $index sentences",
++                    extractionMs = System.currentTimeMillis() - started
++                )
++            }
++        }
++    }
++
++    private fun applyLoadedDocument(document: com.pdfvoicereader.app.speech.LoadedDocument) {
++        currentUri = document.uri
++        mutableState.value = mutableState.value.copy(
++            fileName = document.name,
++            pages = document.pages,
++            characters = document.characters,
++            chunks = document.chunks,
++            extractionMs = document.extractionMs,
++            status = "Ready: ${document.pages} pages, ${document.chunks.size} sentences"
++        )
++    }
++
++    fun playPause() {
++        if (mutableState.value.speech.playing) {
++            engine.pause()
++            viewModelScope.launch { savePosition() }
++        } else {
++            if (mutableState.value.chunks.isNotEmpty()) PlaybackService.start(getApplication())
++            engine.play()
++        }
++    }
++
++    fun setRate(rate: Float, save: Boolean = true) {
++        engine.setRate(rate)
++        if (save) saveSettings()
++    }
++
++    fun voices(): List<VoiceOption> = com.pdfvoicereader.app.settings.VoiceOptions.build(engine.voices(), java.util.Locale.getDefault().toLanguageTag())
++
++    fun setVoice(name: String) {
++        engine.setVoice(name)
++        saveSettings()
++    }
+ 
+-    private var sharedEngine: SpeechEngine? = null
++    fun preview() = engine.preview()
++
++    private fun saveSettings() {
++        viewModelScope.launch { settingsStore.save(state.value.speech.rate, state.value.speech.voiceName) }
++    }
++
++    fun previous() = engine.previous()
++
++    fun next() = engine.next()
++
++    fun nextPage() = engine.seekTo(PageNavigator.nextPageStart(mutableState.value.chunks, mutableState.value.speech.currentIndex))
++
++    fun previousPage() = engine.seekTo(PageNavigator.previousPageStart(mutableState.value.chunks, mutableState.value.speech.currentIndex))
++
++    fun goToPage(page: Int) {
++        if (page > 0) engine.seekTo(PageNavigator.firstIndexOfPage(mutableState.value.chunks, page))
++    }
++
++    fun openFromLibrary(entry: LibraryEntry) = choose(Uri.parse(entry.uri))
++
++    private suspend fun savePosition() {
++        val uri = currentUri ?: return
++        val chunks = state.value.chunks
++        if (chunks.isEmpty()) return
++        // Keep the saved position until it has been restored.
++        if (restorePending != null) return
++        val index = state.value.speech.currentIndex.coerceIn(chunks.indices)
++        val chunk = chunks[index]
++        val entry = LibraryEntry(uri, state.value.fileName ?: "PDF", index, engine.currentOffset(), chunk.page, state.value.pages, System.currentTimeMillis())
++        lastSavedAt = entry.lastOpened
++        libraryStore.upsert(entry)
++        mutableState.value = mutableState.value.copy(library = libraryStore.load())
++    }
+ 
+-    @Synchronized
+-    fun engine(context: Context): SpeechEngine {
+-        return sharedEngine ?: SpeechEngine(context.applicationContext).also { sharedEngine = it }
++    private fun getFileName(uri: Uri): String {
++        return getApplication<Application>().contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use {
++            if (it.moveToFirst()) it.getString(0) else uri.lastPathSegment ?: "PDF"
++        } ?: uri.lastPathSegment ?: "PDF"
+     }
+ 
+-    @Synchronized
+-    fun shutdown() {
+-        sharedEngine?.shutdown()
+-        sharedEngine = null
++    override fun onCleared() {
++        runBlocking { savePosition() }
++        super.onCleared()
+     }
+ }
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents'
+'C:/Users/bagda/Documents' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt; Write-Output "---"; Get-Content app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt | Select-Object -First 175' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 955ms:
+package com.pdfvoicereader.app.speech
+
+import android.content.Context
+import com.pdfvoicereader.app.text.Chunk
+
+data class LoadedDocument(
+    val uri: String,
+    val name: String,
+    val pages: Int,
+    val characters: Int,
+    val chunks: List<Chunk>,
+    val complete: Boolean,
+    val extractionMs: Long
+)
+
+object ReaderHolder {
+    @Volatile
+    var title: String = "PDF Voice Reader"
+
+    @Volatile
+    var document: LoadedDocument? = null
+
+    private var sharedEngine: SpeechEngine? = null
+
+    @Synchronized
+    fun engine(context: Context): SpeechEngine {
+        return sharedEngine ?: SpeechEngine(context.applicationContext).also { sharedEngine = it }
+    }
+
+    @Synchronized
+    fun shutdown() {
+        sharedEngine?.shutdown()
+        sharedEngine = null
+    }
+}
+---
+package com.pdfvoicereader.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.pdfvoicereader.app.pdf.PdfTextExtractor
+import com.pdfvoicereader.app.speech.ReaderHolder
+import com.pdfvoicereader.app.speech.SpeechState
+import com.pdfvoicereader.app.speech.PlaybackService
+import com.pdfvoicereader.app.text.Chunk
+import com.pdfvoicereader.app.text.PageNavigator
+import com.pdfvoicereader.app.text.SentenceChunker
+import com.pdfvoicereader.app.text.TextCleaner
+import com.pdfvoicereader.app.settings.SettingsStore
+import com.pdfvoicereader.app.settings.SpeedRange
+import com.pdfvoicereader.app.settings.VoiceOption
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import com.pdfvoicereader.app.library.LibraryEntry
+import com.pdfvoicereader.app.library.LibraryStore
+import kotlinx.coroutines.runBlocking
+
+data class ReaderState(
+    val fileName: String? = null,
+    val status: String? = null,
+    val pages: Int = 0,
+    val characters: Int = 0,
+    val extractionMs: Long = 0,
+    val chunks: List<Chunk> = emptyList(),
+    val library: List<LibraryEntry> = emptyList(),
+    val speech: SpeechState = SpeechState()
+)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val engine = ReaderHolder.engine(app)
+    private val settingsStore = SettingsStore(app)
+    private val libraryStore = LibraryStore(app)
+    private val mutableState = MutableStateFlow(ReaderState(speech = engine.state.value))
+    val state: StateFlow<ReaderState> = mutableState
+    private var extractionJob: Job? = null
+    private var generation = 0
+    private var currentUri: String? = null
+    private var restorePending: LibraryEntry? = null
+    private var lastSavedAt = 0L
+    private var lastObservedIndex = 0
+
+    init {
+        viewModelScope.launch { mutableState.value = mutableState.value.copy(library = libraryStore.load()) }
+        viewModelScope.launch {
+            var applied = false
+            engine.state.collect {
+                mutableState.value = mutableState.value.copy(speech = it)
+                if (it.ready && !applied) {
+                    val saved = settingsStore.settings.first()
+                    engine.setRate(saved.rate)
+                    saved.voiceName?.let(engine::setVoice)
+                    applied = true
+                }
+            }
+        }
+        viewModelScope.launch {
+            engine.state.collect {
+                val previous = lastObservedIndex
+                mutableState.value = mutableState.value.copy(speech = it)
+                if (it.currentIndex != previous) {
+                    lastObservedIndex = it.currentIndex
+                    if (System.currentTimeMillis() - lastSavedAt >= 3000) savePosition()
+                }
+                if (!it.playing && mutableState.value.chunks.isNotEmpty()) savePosition()
+            }
+        }
+        ReaderHolder.document?.let { document ->
+            if (document.complete) applyLoadedDocument(document) else choose(Uri.parse(document.uri))
+        }
+    }
+
+    fun choose(uri: Uri) {
+        val loaded = ReaderHolder.document
+        if (loaded?.uri == uri.toString() && loaded.complete) {
+            applyLoadedDocument(loaded)
+            return
+        }
+        extractionJob?.cancel()
+        val myGeneration = ++generation
+        val newUri = uri.toString()
+        // Do not save positions until the new document is loaded.
+        currentUri = null
+        restorePending = state.value.library.firstOrNull { it.uri == newUri }
+        extractionJob = viewModelScope.launch {
+            ReaderHolder.title = getFileName(uri)
+            val started = System.currentTimeMillis()
+            engine.load(emptyList())
+            engine.setLoading(true)
+            mutableState.value = ReaderState(fileName = getFileName(uri), status = "Loading page 0 of 0...", library = state.value.library, speech = state.value.speech)
+            ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), 0, 0, emptyList(), false, 0)
+            currentUri = newUri
+            var index = 0
+            var characters = 0
+            val error = PdfTextExtractor(getApplication<Application>().contentResolver).extractPages(
+                uri,
+                onTotal = { total ->
+                    viewModelScope.launch {
+                        if (myGeneration != generation) return@launch
+                        mutableState.value = mutableState.value.copy(pages = total, status = "Loading page 0 of $total...")
+                    }
+                },
+                onPage = { page ->
+                    val cleaned = TextCleaner.clean(page.rawText)
+                    val newChunks = SentenceChunker.chunk(cleaned, page.number, index)
+                    index += newChunks.size
+                    characters += cleaned.length
+                    viewModelScope.launch {
+                        if (myGeneration != generation) return@launch
+                        val updated = state.value.chunks + newChunks
+                        mutableState.value = mutableState.value.copy(status = "Loading page ${page.number} of ${state.value.pages}...", characters = characters, chunks = updated)
+                        ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, updated, false, 0)
+                        engine.append(newChunks)
+                        restorePending?.let { saved ->
+                            if (updated.size > saved.chunkIndex) {
+                                engine.restore(saved.chunkIndex, saved.charOffset)
+                                restorePending = null
+                            }
+                        }
+                    }
+                }
+            )
+            engine.setLoading(false)
+            if (error != null) {
+                mutableState.value = mutableState.value.copy(status = if (error is kotlinx.coroutines.CancellationException) null else "Could not open this PDF")
+            } else {
+                if (myGeneration == generation) {
+                    ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, state.value.chunks, true, System.currentTimeMillis() - started)
+                }
+                mutableState.value = mutableState.value.copy(
+                    status = if (index == 0) "No readable text found in this PDF" else "Ready: ${state.value.pages} pages, $index sentences",
+                    extractionMs = System.currentTimeMillis() - started
+                )
+            }
+        }
+    }
+
+    private fun applyLoadedDocument(document: com.pdfvoicereader.app.speech.LoadedDocument) {
+        currentUri = document.uri
+        mutableState.value = mutableState.value.copy(
+            fileName = document.name,
+            pages = document.pages,
+            characters = document.characters,
+            chunks = document.chunks,
+            extractionMs = document.extractionMs,
+            status = "Ready: ${document.pages} pages, ${document.chunks.size} sentences"
+        )
+    }
+
+    fun playPause() {
+        if (mutableState.value.speech.playing) {
+            engine.pause()
+            viewModelScope.launch { savePosition() }
+        } else {
+            if (mutableState.value.chunks.isNotEmpty()) PlaybackService.start(getApplication())
+            engine.play()
+        }
+    }
+
+    fun setRate(rate: Float, save: Boolean = true) {
+        engine.setRate(rate)
+        if (save) saveSettings()
+    }
+
+    fun voices(): List<VoiceOption> = com.pdfvoicereader.app.settings.VoiceOptions.build(engine.voices(), java.util.Locale.getDefault().toLanguageTag())
+
+    fun setVoice(name: String) {
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt
+C:\Users\bagda\Documents\android_pdf_reader\results\008-result.md
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+index ab7d573367d5cc218715b473b49eae0397f913f7..30711b284ea70847d471b3de348b39039d7a9dfb
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+@@ -1,11 +1,25 @@
+ package com.pdfvoicereader.app.speech
+ 
+ import android.content.Context
++import com.pdfvoicereader.app.text.Chunk
++
++data class LoadedDocument(
++    val uri: String,
++    val name: String,
++    val pages: Int,
++    val characters: Int,
++    val chunks: List<Chunk>,
++    val complete: Boolean,
++    val extractionMs: Long
++)
+ 
+ object ReaderHolder {
+     @Volatile
+     var title: String = "PDF Voice Reader"
+ 
++    @Volatile
++    var document: LoadedDocument? = null
++
+     private var sharedEngine: SpeechEngine? = null
+ 
+     @Synchronized
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 02be49029eb99052719b7da8971389adbf0a3397..1e52f38053cd40b68fa4e8eaaa2422562632c561
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -6,6 +6,7 @@
+ import androidx.lifecycle.viewModelScope
+ import com.pdfvoicereader.app.pdf.PdfTextExtractor
+ import com.pdfvoicereader.app.speech.ReaderHolder
++import com.pdfvoicereader.app.speech.LoadedDocument
+ import com.pdfvoicereader.app.speech.SpeechState
+ import com.pdfvoicereader.app.speech.PlaybackService
+ import com.pdfvoicereader.app.text.Chunk
+@@ -39,7 +40,7 @@
+     private val engine = ReaderHolder.engine(app)
+     private val settingsStore = SettingsStore(app)
+     private val libraryStore = LibraryStore(app)
+-    private val mutableState = MutableStateFlow(ReaderState())
++    private val mutableState = MutableStateFlow(ReaderState(speech = engine.state.value))
+     val state: StateFlow<ReaderState> = mutableState
+     private var extractionJob: Job? = null
+     private var generation = 0
+@@ -73,9 +74,17 @@
+                 if (!it.playing && mutableState.value.chunks.isNotEmpty()) savePosition()
+             }
+         }
++        ReaderHolder.document?.let { document ->
++            if (document.complete) applyLoadedDocument(document) else choose(Uri.parse(document.uri))
++        }
+     }
+ 
+     fun choose(uri: Uri) {
++        val loaded = ReaderHolder.document
++        if (loaded?.uri == uri.toString() && loaded.complete) {
++            applyLoadedDocument(loaded)
++            return
++        }
+         extractionJob?.cancel()
+         val myGeneration = ++generation
+         val newUri = uri.toString()
+@@ -88,6 +97,7 @@
+             engine.load(emptyList())
+             engine.setLoading(true)
+             mutableState.value = ReaderState(fileName = getFileName(uri), status = "Loading page 0 of 0...", library = state.value.library, speech = state.value.speech)
++            ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), 0, 0, emptyList(), false, 0)
+             currentUri = newUri
+             var index = 0
+             var characters = 0
+@@ -108,6 +118,7 @@
+                         if (myGeneration != generation) return@launch
+                         val updated = state.value.chunks + newChunks
+                         mutableState.value = mutableState.value.copy(status = "Loading page ${page.number} of ${state.value.pages}...", characters = characters, chunks = updated)
++                        ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, updated, false, 0)
+                         engine.append(newChunks)
+                         restorePending?.let { saved ->
+                             if (updated.size > saved.chunkIndex) {
+@@ -122,6 +133,9 @@
+             if (error != null) {
+                 mutableState.value = mutableState.value.copy(status = if (error is kotlinx.coroutines.CancellationException) null else "Could not open this PDF")
+             } else {
++                if (myGeneration == generation) {
++                    ReaderHolder.document = LoadedDocument(newUri, getFileName(uri), state.value.pages, characters, state.value.chunks, true, System.currentTimeMillis() - started)
++                }
+                 mutableState.value = mutableState.value.copy(
+                     status = if (index == 0) "No readable text found in this PDF" else "Ready: ${state.value.pages} pages, $index sentences",
+                     extractionMs = System.currentTimeMillis() - started
+@@ -130,6 +144,18 @@
+         }
+     }
+ 
++    private fun applyLoadedDocument(document: LoadedDocument) {
++        currentUri = document.uri
++        mutableState.value = mutableState.value.copy(
++            fileName = document.name,
++            pages = document.pages,
++            characters = document.characters,
++            chunks = document.chunks,
++            extractionMs = document.extractionMs,
++            status = "Ready: ${document.pages} pages, ${document.chunks.size} sentences"
++        )
++    }
++
+     fun playPause() {
+         if (mutableState.value.speech.playing) {
+             engine.pause()
+diff --git a/android_pdf_reader/results/008-result.md b/android_pdf_reader/results/008-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..bab98642fcf01fa56d44a7b8d183931095773c94
+--- /dev/null
++++ b/android_pdf_reader/results/008-result.md
+@@ -0,0 +1,9 @@
++# Result format (copy into results/NNN-result.md)
++
++- Task: 008 Reopen the app without reloading the playing document
++- Status: DONE_UNVERIFIED
++- Summary: Added an in-process loaded-document snapshot shared through ReaderHolder. MainViewModel now initializes from the current speech state, restores completed documents without reloading or touching playback, and tracks extraction progress and completion in the snapshot. Required Gradle checks could not run because the Gradle wrapper download was blocked by the environment.
++- Files changed: app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt; app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt; results/008-result.md
++- Commands run: `./gradlew test` — failed before Gradle started: `java.net.SocketException: Permission denied: no further information` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`; `./gradlew assembleDebug` — failed before Gradle started with the same socket permission error.
++- Acceptance checks: 1. PASS by code inspection; 2. PASS by code inspection; 3. PASS by code inspection; 4. PASS by code inspection; 5. PASS by code inspection; 6. FAIL — Gradle wrapper download was blocked, so tests and assembleDebug were not verified.
++- Questions or problems: Owner should run `./gradlew test` and `./gradlew assembleDebug` in Android Studio or an environment with the Gradle distribution available, then perform the phone acceptance checks.
+
+codex
+Implemented Task 008.
+
+- Added `LoadedDocument` snapshot support.
+- Reattached completed documents without reloading or interrupting speech.
+- Initialized screen speech state from the live engine.
+- Added extraction progress/completion tracking.
+- Wrote [results/008-result.md](C:\Users\bagda\Documents\android_pdf_reader\results\008-result.md).
+
+Status: `DONE_UNVERIFIED` — Gradle could not download due to environment socket permissions.
+tokens used
+42,614
+Implemented Task 008.
+
+- Added `LoadedDocument` snapshot support.
+- Reattached completed documents without reloading or interrupting speech.
+- Initialized screen speech state from the live engine.
+- Added extraction progress/completion tracking.
+- Wrote [results/008-result.md](C:\Users\bagda\Documents\android_pdf_reader\results\008-result.md).
+
+Status: `DONE_UNVERIFIED` — Gradle could not download due to environment socket permissions.

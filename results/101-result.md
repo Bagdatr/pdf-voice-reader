@@ -1,0 +1,38 @@
+# Result format
+
+- Task: 101 iOS scaffold and text pipeline port
+- Status: DONE_UNVERIFIED
+- Summary: Created the iOS SwiftUI app scaffold and ported the Android text cleaner, sentence chunker, chunk model, and page navigator. Added XCTest ports for all Android text tests, preserving UTF-16 length behavior for chunk thresholds. Swift compilation and the cloud acceptance checks could not be run on Windows.
+- Files changed:
+  - `ios/PDFVoiceReader/PDFVoiceReaderApp.swift`
+  - `ios/PDFVoiceReader/ContentView.swift`
+  - `ios/PDFVoiceReader/Text/Chunk.swift`
+  - `ios/PDFVoiceReader/Text/TextCleaner.swift`
+  - `ios/PDFVoiceReader/Text/SentenceChunker.swift`
+  - `ios/PDFVoiceReader/Text/PageNavigator.swift`
+  - `ios/PDFVoiceReaderTests/TextCleanerTests.swift`
+  - `ios/PDFVoiceReaderTests/SentenceChunkerTests.swift`
+  - `ios/PDFVoiceReaderTests/PageNavigatorTests.swift`
+  - Kotlin `TextCleanerTest.cleansLinesAndHyphens` -> Swift `testCleansLinesAndHyphens`
+  - Kotlin `TextCleanerTest.keepsParagraphs` -> Swift `testKeepsParagraphs`
+  - Kotlin `TextCleanerTest.keepsMidLineHyphen` -> Swift `testKeepsMidLineHyphen`
+  - Kotlin `SentenceChunkerTest.emptyIsEmpty` -> Swift `testEmptyIsEmpty`
+  - Kotlin `SentenceChunkerTest.longTextHasHardLimitAndNoLoss` -> Swift `testLongTextHasHardLimitAndNoLoss`
+  - Kotlin `SentenceChunkerTest.mergesShortSentencesWithoutExceedingLimit` -> Swift `testMergesShortSentencesWithoutExceedingLimit`
+  - Kotlin `SentenceChunkerTest.paragraphBreakIsNotMerged` -> Swift `testParagraphBreakIsNotMerged`
+  - Kotlin `SentenceChunkerTest.mixedLongAndShortPiecesKeepOrder` -> Swift `testMixedLongAndShortPiecesKeepOrder`
+  - Kotlin `PageNavigatorTest.nextAndPreviousPage` -> Swift `testNextAndPreviousPage`
+  - Kotlin `PageNavigatorTest.firstOfPageAndJumpPastEnd` -> Swift `testFirstOfPageAndJumpPastEnd`
+  - Kotlin `PageNavigatorTest.pageWithNoChunksIsSkipped` -> Swift `testPageWithNoChunksIsSkipped`
+- Commands run:
+  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/101-ios-scaffold-and-text-pipeline.md; Get-Content tasks/TEMPLATE.md` — read instructions and task; completed successfully.
+  - `Get-Content docs/plan.md; Get-Content app/src/main/java/com/pdfvoicereader/app/text/*.kt; Get-Content app/src/test/java/com/pdfvoicereader/app/text/*` — read plan, Kotlin implementation, and Kotlin tests; completed successfully.
+  - `git diff --check` — could not run because Git reported a dubious repository ownership error.
+  - `git status --short` — could not run because Git reported a dubious repository ownership error.
+  - `Get-Command swiftc -ErrorAction SilentlyContinue` — no Swift compiler available on Windows.
+  - `Get-ChildItem ios/PDFVoiceReader,ios/PDFVoiceReaderTests -Recurse -File` — listed all nine created Swift files successfully.
+- Acceptance checks:
+  - `xcodegen generate` succeeds — NOT RUN; requires macOS/cloud runner.
+  - The app builds — NOT RUN; requires macOS/cloud runner.
+  - All tests in `PDFVoiceReaderTests` pass — NOT RUN; requires macOS/cloud runner.
+- Questions or problems: No implementation questions. Owner must run the configured GitHub Actions macOS workflow and verify XcodeGen generation, app build, and XCTest results.

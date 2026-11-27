@@ -1,0 +1,9 @@
+# Result format (copy into results/NNN-result.md)
+
+- Task: 005 Start speaking after the first page
+- Status: DONE_UNVERIFIED
+- Summary: Added page-by-page PDF extraction with cancellation checks and incremental callbacks. SpeechEngine now supports append-only chunk replacement, loading/waiting behavior, and continuation when extraction supplies more chunks. MainViewModel now cancels prior extraction, updates state progressively, appends chunks to speech, and reports loading/final/error statuses.
+- Files changed: `app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt`; `results/005-result.md`
+- Commands run: `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/005-start-after-first-page.md; Get-Content tasks/TEMPLATE.md` — read project instructions, decisions, task, and template. `Get-Content docs/plan.md` — read product plan. `./gradlew test` — failed before Gradle started: `java.net.SocketException: Permission denied` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`. `git diff --check` — could not run because this workspace was reported as not a Git repository.
+- Acceptance checks: 85-page PDF starts after first page and shows progress — UNVERIFIED; reading waits at loaded end and continues — UNVERIFIED; choosing another PDF cancels the first cleanly — UNVERIFIED; `./gradlew test` and `./gradlew assembleDebug` pass — FAIL/UNVERIFIED because Gradle distribution download was blocked, and assembleDebug was not retried.
+- Questions or problems: Gradle verification must be run by the owner in Android Studio or an environment with the Gradle distribution available. No pure logic tests were added because this task added no independently testable pure logic.

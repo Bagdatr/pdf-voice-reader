@@ -1,0 +1,904 @@
+Task: 002
+Started: 2026-10-28T02:12:43.611Z
+Finished: 2026-10-28T02:14:52.800Z
+Exit code: 0
+Result file written: true
+
+ text: String)
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e5078e2ad18d0886a094f4956b26016e2629299
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt
+@@ -0,0 +1,21 @@
++package com.pdfvoicereader.app.text
++
++object SentenceChunker {
++    fun chunk(cleaned: String, page: Int, startIndex: Int = 0): List<Chunk> {
++        if (cleaned.isBlank()) return emptyList()
++        val pieces = cleaned.split(Regex("(?<=[.!?])\\s+|\\n\\n")).map(String::trim).filter(String::isNotEmpty)
++        val result = mutableListOf<String>(); var current = ""
++        for (piece in pieces) {
++            if (piece.length > 1000) {
++                if (current.isNotEmpty()) { result += current; current = "" }
++                var rest = piece
++                while (rest.length > 1000) { val cut = rest.lastIndexOf(' ', 999).let { if (it < 1) 1000 else it }; result += rest.substring(0, cut).trim(); rest = rest.substring(cut).trim() }
++                current = rest
++            } else if (current.isEmpty()) current = piece
++            else if (current.length < 200 || current.length + piece.length + 1 <= 500) current += " $piece"
++            else { result += current; current = piece }
++        }
++        if (current.isNotEmpty()) result += current
++        return result.filter(String::isNotEmpty).mapIndexed { i, text -> Chunk(page, startIndex + i, text) }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ecc142936124e7c9d1cfc7dbb20b6a2ebd764dd
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt
+@@ -0,0 +1,11 @@
++package com.pdfvoicereader.app.text
++
++object TextCleaner {
++    fun clean(raw: String): String {
++        val fixed = raw.replace(Regex("-(?:\\r?\\n)(?=[a-z])"), "")
++        val lines = fixed.lines().filterNot { it.trim().matches(Regex("\\d+")) }
++        return lines.joinToString("\n") { it.replace(Regex("[ \\t]+"), " ").trim() }
++            .replace(Regex("[ \\t]*\\n[ \\t]*\\n[ \\t]*"), "\n\n")
++            .replace(Regex("(?<!\\n)\\n(?!\\n)"), " ").replace(Regex(" {2,}"), " ").trim()
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c15ff8a3c72cc83a624c9ec41769d82c6bc87d14
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -0,0 +1,26 @@
++package com.pdfvoicereader.app.ui
++
++import android.app.Application
++import android.net.Uri
++import androidx.lifecycle.AndroidViewModel
++import androidx.lifecycle.viewModelScope
++import com.pdfvoicereader.app.pdf.PdfExtractionResult
++import com.pdfvoicereader.app.pdf.PdfTextExtractor
++import com.pdfvoicereader.app.speech.SpeechEngine
++import com.pdfvoicereader.app.speech.SpeechState
++import com.pdfvoicereader.app.text.Chunk
++import com.pdfvoicereader.app.text.SentenceChunker
++import com.pdfvoicereader.app.text.TextCleaner
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.launch
++
++data class ReaderState(val fileName: String? = null, val status: String? = null, val pages: Int = 0, val characters: Int = 0, val extractionMs: Long = 0, val chunks: List<Chunk> = emptyList(), val speech: SpeechState = SpeechState())
++class MainViewModel(app: Application) : AndroidViewModel(app) {
++    private val engine = SpeechEngine(app) { _, _ -> }; private val mutableState = MutableStateFlow(ReaderState()); val state: StateFlow<ReaderState> = mutableState
++    init { viewModelScope.launch { engine.state.collect { mutableState.value = mutableState.value.copy(speech = it) } } }
++    fun choose(uri: Uri) { viewModelScope.launch { mutableState.value = mutableState.value.copy(status = "Reading PDF...", fileName = getFileName(uri)); val started = System.currentTimeMillis(); when (val result = PdfTextExtractor(getApplication<Application>().contentResolver).extract(uri)) { is PdfExtractionResult.Failure -> mutableState.value = mutableState.value.copy(status = "Could not open this PDF"); is PdfExtractionResult.Success -> { var index = 0; val chunks = result.pages.flatMap { page -> SentenceChunker.chunk(TextCleaner.clean(page.rawText), page.number, index).also { index += it.size } }; val chars = result.pages.sumOf { TextCleaner.clean(it.rawText).length }; engine.load(chunks); mutableState.value = mutableState.value.copy(status = if (chunks.isEmpty()) "No readable text found in this PDF" else "Ready: ${result.pages.size} pages, ${chunks.size} sentences", pages = result.pages.size, characters = chars, extractionMs = System.currentTimeMillis() - started, chunks = chunks) } } } }
++    private fun getFileName(uri: Uri): String = getApplication<Application>().contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else uri.lastPathSegment ?: "PDF" } ?: uri.lastPathSegment ?: "PDF"
++    fun playPause() { if (mutableState.value.speech.playing) engine.pause() else engine.play(mutableState.value.speech.currentIndex) }; fun previous() = engine.previous(); fun next() = engine.next()
++    override fun onCleared() { engine.shutdown(); super.onCleared() }
++}
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\app\src\test\java\com\pdfvoicereader\app\text\SentenceChunkerTest.kt
+C:\Users\bagda\Documents\android_pdf_reader\app\src\test\java\com\pdfvoicereader\app\text\TextCleanerTest.kt
+diff --git a/android_pdf_reader/app/build.gradle.kts b/android_pdf_reader/app/build.gradle.kts
+index 4a615e59bbc5c0f95dee3feef899d90a1c43aa43..3e2ffd55ba380ab51fdc34faae52de3b9e823221
+--- a/android_pdf_reader/app/build.gradle.kts
++++ b/android_pdf_reader/app/build.gradle.kts
+@@ -41,4 +41,9 @@
+     implementation("androidx.compose.ui:ui-tooling-preview")
+     implementation("androidx.compose.material3:material3")
+     debugImplementation("androidx.compose.ui:ui-tooling")
++    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
++    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
++    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.6.2")
++    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
++    testImplementation("junit:junit:4.13.2")
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index d3bc0da6394b29604002a2d3062195d363721a60..d72d32eec9d2e0a6309c745fa192f3a0d7f27f8e
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -2,56 +2,23 @@
+ 
+ import android.os.Bundle
+ import androidx.activity.ComponentActivity
++import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.compose.setContent
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.material3.Button
+-import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.Text
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.*
+ import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.unit.dp
+-import com.pdfvoicereader.app.speech.SpeechEngine
++import androidx.lifecycle.viewmodel.compose.viewModel
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.pdfvoicereader.app.pdf.PdfTextExtractor
++import com.pdfvoicereader.app.ui.MainViewModel
+ 
+ class MainActivity : ComponentActivity() {
+-    private lateinit var speechEngine: SpeechEngine
+-    private var voiceReady by mutableStateOf(false)
+-    private var offlineVoiceAvailable by mutableStateOf(false)
+-
+-    override fun onCreate(savedInstanceState: Bundle?) {
+-        super.onCreate(savedInstanceState)
+-        speechEngine = SpeechEngine(this) { ready, offline ->
+-            voiceReady = ready
+-            offlineVoiceAvailable = offline
+-        }
+-        setContent {
+-            MaterialTheme {
+-                Column(
+-                    modifier = Modifier.fillMaxSize().padding(24.dp),
+-                    horizontalAlignment = Alignment.CenterHorizontally,
+-                    verticalArrangement = Arrangement.Center
+-                ) {
+-                    Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
+-                    Button(
+-                        onClick = speechEngine::speakTestSentence,
+-                        modifier = Modifier.padding(vertical = 24.dp)
+-                    ) {
+-                        Text("Speak test sentence")
+-                    }
+-                    Text(if (voiceReady) "Voice ready" else "Voice not available")
+-                    Text("Offline voice: ${if (offlineVoiceAvailable) "yes" else "no"}")
+-                }
+-            }
+-        }
+-    }
+-
+-    override fun onDestroy() {
+-        speechEngine.shutdown()
+-        super.onDestroy()
+-    }
++    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); PdfTextExtractor.init(this); setContent { val vm: MainViewModel = viewModel(); val state by vm.state.collectAsStateWithLifecycle(); val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::choose) }; val current = state.chunks.getOrNull(state.speech.currentIndex)
++        MaterialTheme { Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium); Button({ picker.launch(arrayOf("application/pdf")) }) { Text("Choose PDF") }; state.fileName?.let { Text(it) }; state.status?.let { Text(it) }; if (state.chunks.isNotEmpty()) { Text("Extraction: ${state.extractionMs} ms · ${state.pages} pages · ${state.characters} characters", style = MaterialTheme.typography.bodySmall); Text(current?.text.orEmpty(), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())); Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}"); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { Button(vm::previous) { Text("Previous") }; Button(vm::playPause) { Text(if (state.speech.playing) "Pause" else "Play") }; Button(vm::next) { Text("Next") } } }; Text(if (state.speech.ready) "Voice ready" else "Voice not available"); Text("Offline voice: ${if (state.speech.offlineVoice) "yes" else "no"}") } }
++    } }
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..fbe8ead817ec85c64562b334871c508ace392836
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt
+@@ -0,0 +1,22 @@
++package com.pdfvoicereader.app.pdf
++
++import android.content.ContentResolver
++import android.net.Uri
++import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
++import com.tom_roush.pdfbox.pdmodel.PDDocument
++import com.tom_roush.pdfbox.text.PDFTextStripper
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++
++data class PdfPage(val number: Int, val rawText: String)
++sealed class PdfExtractionResult { data class Success(val pages: List<PdfPage>): PdfExtractionResult(); data class Failure(val error: Throwable): PdfExtractionResult() }
++class PdfTextExtractor(private val resolver: ContentResolver) {
++    suspend fun extract(uri: Uri): PdfExtractionResult = withContext(Dispatchers.IO) {
++        try { resolver.openInputStream(uri)?.use { input -> PDDocument.load(input).use { document ->
++            val stripper = PDFTextStripper().apply { sortByPosition = true }
++            PdfExtractionResult.Success((1..document.numberOfPages).map { page -> stripper.startPage = page; stripper.endPage = page; PdfPage(page, stripper.getText(document)) })
++        } } ?: PdfExtractionResult.Failure(IllegalStateException("Unable to open PDF"))
++        } catch (error: Throwable) { PdfExtractionResult.Failure(error) }
++    }
++    companion object { fun init(context: android.content.Context) { PDFBoxResourceLoader.init(context.applicationContext) } }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+index e26439ceaf89aaa26ada603e763922293e8af64f..c7aca859d91f4ce8e815d4b87c380a90c8bf17f1
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+@@ -2,39 +2,33 @@
+ 
+ import android.content.Context
+ import android.speech.tts.TextToSpeech
++import android.speech.tts.UtteranceProgressListener
++import com.pdfvoicereader.app.text.Chunk
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
+ import java.util.Locale
+ 
+-class SpeechEngine(
+-    context: Context,
+-    private val onStateChanged: (Boolean, Boolean) -> Unit
+-) : TextToSpeech.OnInitListener {
+-    private val textToSpeech = TextToSpeech(context, this)
+-    private var initialized = false
+-
++data class SpeechState(val ready: Boolean = false, val offlineVoice: Boolean = false, val currentIndex: Int = 0, val playing: Boolean = false, val ended: Boolean = false)
++class SpeechEngine(context: Context, private val onStateChanged: (Boolean, Boolean) -> Unit = { _, _ -> }) : TextToSpeech.OnInitListener {
++    private val tts = TextToSpeech(context, this); private val mutableState = MutableStateFlow(SpeechState()); val state: StateFlow<SpeechState> = mutableState
++    private var chunks = emptyList<Chunk>(); private var stopped = false
+     override fun onInit(status: Int) {
+-        initialized = status == TextToSpeech.SUCCESS
+-        val locale = Locale.getDefault()
+-        if (initialized) {
+-            textToSpeech.language = locale
+-        }
+-        val offlineVoiceAvailable = initialized && textToSpeech.voices.orEmpty().any {
+-            it.locale.language == locale.language && !it.isNetworkConnectionRequired
+-        }
+-        onStateChanged(initialized, offlineVoiceAvailable)
++        val ready = status == TextToSpeech.SUCCESS; if (ready) tts.language = Locale.getDefault()
++        val offline = ready && tts.voices.orEmpty().any { it.locale.language == Locale.getDefault().language && !it.isNetworkConnectionRequired }
++        mutableState.value = mutableState.value.copy(ready = ready, offlineVoice = offline); onStateChanged(ready, offline)
++        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
++            override fun onStart(id: String) { id.substringAfter("chunk-").toIntOrNull()?.let { mutableState.value = mutableState.value.copy(currentIndex = it, playing = true) } }
++            override fun onDone(id: String) { if (stopped) return; val index = id.substringAfter("chunk-").toIntOrNull() ?: return; if (index + 1 < chunks.size) speakRange(index + 1) else mutableState.value = mutableState.value.copy(currentIndex = index, playing = false, ended = true) }
++            override fun onError(id: String) = Unit
++        })
+     }
+-
+-    fun speakTestSentence() {
+-        if (initialized) {
+-            textToSpeech.speak(
+-                "This is a test of the PDF voice reader.",
+-                TextToSpeech.QUEUE_FLUSH,
+-                null,
+-                "test-sentence"
+-            )
+-        }
+-    }
+-
+-    fun shutdown() {
+-        textToSpeech.shutdown()
+-    }
++    fun speakTestSentence() { if (mutableState.value.ready) tts.speak("This is a test of the PDF voice reader.", TextToSpeech.QUEUE_FLUSH, null, "test-sentence") }
++    fun load(newChunks: List<Chunk>) { stop(); chunks = newChunks; mutableState.value = mutableState.value.copy(currentIndex = 0, ended = false) }
++    fun play(fromIndex: Int) { if (chunks.isNotEmpty()) speakRange(fromIndex.coerceIn(chunks.indices)) }
++    private fun speakRange(index: Int) { stopped = false; mutableState.value = mutableState.value.copy(currentIndex = index, playing = true, ended = false); tts.speak(chunks[index].text, TextToSpeech.QUEUE_FLUSH, null, "chunk-$index") }
++    fun pause() { stopped = true; tts.stop(); mutableState.value = mutableState.value.copy(playing = false) }
++    fun stop() { stopped = true; tts.stop(); mutableState.value = mutableState.value.copy(playing = false) }
++    fun next() { if (chunks.isNotEmpty()) play((mutableState.value.currentIndex + 1).coerceAtMost(chunks.lastIndex)) }
++    fun previous() { if (chunks.isNotEmpty()) play((mutableState.value.currentIndex - 1).coerceAtLeast(0)) }
++    fun shutdown() { tts.shutdown() }
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..369e9da6e3ce458e157201391afd92326e4507ce
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt
+@@ -0,0 +1,3 @@
++package com.pdfvoicereader.app.text
++
++data class Chunk(val page: Int, val indexInDocument: Int, val text: String)
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e5078e2ad18d0886a094f4956b26016e2629299
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt
+@@ -0,0 +1,21 @@
++package com.pdfvoicereader.app.text
++
++object SentenceChunker {
++    fun chunk(cleaned: String, page: Int, startIndex: Int = 0): List<Chunk> {
++        if (cleaned.isBlank()) return emptyList()
++        val pieces = cleaned.split(Regex("(?<=[.!?])\\s+|\\n\\n")).map(String::trim).filter(String::isNotEmpty)
++        val result = mutableListOf<String>(); var current = ""
++        for (piece in pieces) {
++            if (piece.length > 1000) {
++                if (current.isNotEmpty()) { result += current; current = "" }
++                var rest = piece
++                while (rest.length > 1000) { val cut = rest.lastIndexOf(' ', 999).let { if (it < 1) 1000 else it }; result += rest.substring(0, cut).trim(); rest = rest.substring(cut).trim() }
++                current = rest
++            } else if (current.isEmpty()) current = piece
++            else if (current.length < 200 || current.length + piece.length + 1 <= 500) current += " $piece"
++            else { result += current; current = piece }
++        }
++        if (current.isNotEmpty()) result += current
++        return result.filter(String::isNotEmpty).mapIndexed { i, text -> Chunk(page, startIndex + i, text) }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ecc142936124e7c9d1cfc7dbb20b6a2ebd764dd
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt
+@@ -0,0 +1,11 @@
++package com.pdfvoicereader.app.text
++
++object TextCleaner {
++    fun clean(raw: String): String {
++        val fixed = raw.replace(Regex("-(?:\\r?\\n)(?=[a-z])"), "")
++        val lines = fixed.lines().filterNot { it.trim().matches(Regex("\\d+")) }
++        return lines.joinToString("\n") { it.replace(Regex("[ \\t]+"), " ").trim() }
++            .replace(Regex("[ \\t]*\\n[ \\t]*\\n[ \\t]*"), "\n\n")
++            .replace(Regex("(?<!\\n)\\n(?!\\n)"), " ").replace(Regex(" {2,}"), " ").trim()
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c15ff8a3c72cc83a624c9ec41769d82c6bc87d14
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -0,0 +1,26 @@
++package com.pdfvoicereader.app.ui
++
++import android.app.Application
++import android.net.Uri
++import androidx.lifecycle.AndroidViewModel
++import androidx.lifecycle.viewModelScope
++import com.pdfvoicereader.app.pdf.PdfExtractionResult
++import com.pdfvoicereader.app.pdf.PdfTextExtractor
++import com.pdfvoicereader.app.speech.SpeechEngine
++import com.pdfvoicereader.app.speech.SpeechState
++import com.pdfvoicereader.app.text.Chunk
++import com.pdfvoicereader.app.text.SentenceChunker
++import com.pdfvoicereader.app.text.TextCleaner
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.launch
++
++data class ReaderState(val fileName: String? = null, val status: String? = null, val pages: Int = 0, val characters: Int = 0, val extractionMs: Long = 0, val chunks: List<Chunk> = emptyList(), val speech: SpeechState = SpeechState())
++class MainViewModel(app: Application) : AndroidViewModel(app) {
++    private val engine = SpeechEngine(app) { _, _ -> }; private val mutableState = MutableStateFlow(ReaderState()); val state: StateFlow<ReaderState> = mutableState
++    init { viewModelScope.launch { engine.state.collect { mutableState.value = mutableState.value.copy(speech = it) } } }
++    fun choose(uri: Uri) { viewModelScope.launch { mutableState.value = mutableState.value.copy(status = "Reading PDF...", fileName = getFileName(uri)); val started = System.currentTimeMillis(); when (val result = PdfTextExtractor(getApplication<Application>().contentResolver).extract(uri)) { is PdfExtractionResult.Failure -> mutableState.value = mutableState.value.copy(status = "Could not open this PDF"); is PdfExtractionResult.Success -> { var index = 0; val chunks = result.pages.flatMap { page -> SentenceChunker.chunk(TextCleaner.clean(page.rawText), page.number, index).also { index += it.size } }; val chars = result.pages.sumOf { TextCleaner.clean(it.rawText).length }; engine.load(chunks); mutableState.value = mutableState.value.copy(status = if (chunks.isEmpty()) "No readable text found in this PDF" else "Ready: ${result.pages.size} pages, ${chunks.size} sentences", pages = result.pages.size, characters = chars, extractionMs = System.currentTimeMillis() - started, chunks = chunks) } } } }
++    private fun getFileName(uri: Uri): String = getApplication<Application>().contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else uri.lastPathSegment ?: "PDF" } ?: uri.lastPathSegment ?: "PDF"
++    fun playPause() { if (mutableState.value.speech.playing) engine.pause() else engine.play(mutableState.value.speech.currentIndex) }; fun previous() = engine.previous(); fun next() = engine.next()
++    override fun onCleared() { engine.shutdown(); super.onCleared() }
++}
+diff --git a/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..550610edf3b8382959959ad0c8ae8bdc92ff781b
+--- /dev/null
++++ b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt
+@@ -0,0 +1,10 @@
++package com.pdfvoicereader.app.text
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class SentenceChunkerTest {
++    @Test fun emptyIsEmpty() { assertTrue(SentenceChunker.chunk("", 1).isEmpty()) }
++    @Test fun mergesShortSentences() { assertEquals(1, SentenceChunker.chunk("One. Two.", 1).size) }
++    @Test fun splitsLongSentenceAndKeepsText() { val text = "word ".repeat(600).trim(); val chunks = SentenceChunker.chunk(text, 1); assertTrue(chunks.all { it.text.length <= 1000 }); assertEquals(text.replace(Regex("\\s+"), " "), chunks.joinToString(" ") { it.text }.replace(Regex("\\s+"), " ")) }
++}
+diff --git a/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f69ebbdb161222f7540da0c384bfe7ac82f266d
+--- /dev/null
++++ b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt
+@@ -0,0 +1,9 @@
++package com.pdfvoicereader.app.text
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class TextCleanerTest {
++    @Test fun cleansLinesAndHyphens() { assertEquals("information well-known words", TextCleaner.clean("infor-\nmation\n12\nwell-known  words")) }
++    @Test fun keepsParagraphs() { assertEquals("one two\n\nthree", TextCleaner.clean("one\ntwo\n\nthree")) }
++}
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command './gradlew.bat test' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 8879ms:
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+
+codex
+The implementation and unit tests are in place. The first verification command could not start because the Gradle wrapper attempted to download Gradle 8.2.1 and network access was denied; per `AGENTS.md`, I will not retry the Gradle build/test. I’m documenting this as `DONE_UNVERIFIED` with the exact limitation and checks.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --stat; git status --short' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 280ms:
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1>,<param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1>,<param2>...]
+                          synonym for --dirstat=files,<param1>,<param2>...
+    --check               warn if changes introduce conflict markers or whitespace errors
+    --summary             condensed summary such as creations, renames and mode changes
+    --name-only           show only names of changed files
+    --name-status         show only names and status of changed files
+    --stat[=<width>[,<name-width>[,<count>]]]
+                          generate diffstat
+    --stat-width <width>  generate diffstat with a given width
+    --stat-name-width <width>
+                          generate diffstat with a given name width
+    --stat-graph-width <width>
+                          generate diffstat with a given graph width
+    --stat-count <count>  generate diffstat with limited lines
+    --[no-]compact-summary
+                          generate compact summary in diffstat
+    --binary              output a binary diff that can be applied
+    --[no-]full-index     show full pre- and post-image object names on the "index" lines
+    --[no-]color[=<when>] show colored diff
+    --ws-error-highlight <kind>
+                          highlight whitespace errors in the 'context', 'old' or 'new' lines in the diff
+    -z                    do not munge pathnames and use NULs as output field terminators in --raw or --numstat
+    --[no-]abbrev[=<n>]   use <n> digits to display object names
+    --src-prefix <prefix> show the given source prefix instead of "a/"
+    --dst-prefix <prefix> show the given destination prefix instead of "b/"
+    --line-prefix <prefix>
+                          prepend an additional prefix to every line of output
+    --no-prefix           do not show any source or destination prefix
+    --default-prefix      use default prefixes a/ and b/
+    --inter-hunk-context <n>
+                          show context between diff hunks up to the specified number of lines
+    --output-indicator-new <char>
+                          specify the character to indicate a new line instead of '+'
+    --output-indicator-old <char>
+                          specify the character to indicate an old line instead of '-'
+    --output-indicator-context <char>
+                          specify the character to indicate a context instead of ' '
+
+Diff rename options
+    -B, --break-rewrites[=<n>[/<m>]]
+                          break complete rewrite changes into pairs of delete and create
+    -M, --find-renames[=<n>]
+                          detect renames
+    -D, --irreversible-delete
+                          omit the preimage for deletes
+    -C, --find-copies[=<n>]
+                          detect copies
+    --[no-]find-copies-harder
+                          use unmodified files as source to find copies
+    --no-renames          disable rename detection
+    --[no-]rename-empty   use empty blobs as rename source
+    --[no-]follow         continue listing the history of a file beyond renames
+    -l <n>                prevent rename/copy detection if the number of rename/copy targets exceeds given limit
+
+Diff algorithm options
+    --minimal             produce the smallest possible diff
+    -w, --ignore-all-space
+                          ignore whitespace when comparing lines
+    -b, --ignore-space-change
+                          ignore changes in amount of whitespace
+    --ignore-space-at-eol ignore changes in whitespace at EOL
+    --ignore-cr-at-eol    ignore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents'
+'C:/Users/bagda/Documents' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\002-result.md
+diff --git a/android_pdf_reader/app/build.gradle.kts b/android_pdf_reader/app/build.gradle.kts
+index 4a615e59bbc5c0f95dee3feef899d90a1c43aa43..3e2ffd55ba380ab51fdc34faae52de3b9e823221
+--- a/android_pdf_reader/app/build.gradle.kts
++++ b/android_pdf_reader/app/build.gradle.kts
+@@ -41,4 +41,9 @@
+     implementation("androidx.compose.ui:ui-tooling-preview")
+     implementation("androidx.compose.material3:material3")
+     debugImplementation("androidx.compose.ui:ui-tooling")
++    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
++    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
++    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.6.2")
++    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
++    testImplementation("junit:junit:4.13.2")
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index d3bc0da6394b29604002a2d3062195d363721a60..d72d32eec9d2e0a6309c745fa192f3a0d7f27f8e
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -2,56 +2,23 @@
+ 
+ import android.os.Bundle
+ import androidx.activity.ComponentActivity
++import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.compose.setContent
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.material3.Button
+-import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.Text
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.*
+ import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.unit.dp
+-import com.pdfvoicereader.app.speech.SpeechEngine
++import androidx.lifecycle.viewmodel.compose.viewModel
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.pdfvoicereader.app.pdf.PdfTextExtractor
++import com.pdfvoicereader.app.ui.MainViewModel
+ 
+ class MainActivity : ComponentActivity() {
+-    private lateinit var speechEngine: SpeechEngine
+-    private var voiceReady by mutableStateOf(false)
+-    private var offlineVoiceAvailable by mutableStateOf(false)
+-
+-    override fun onCreate(savedInstanceState: Bundle?) {
+-        super.onCreate(savedInstanceState)
+-        speechEngine = SpeechEngine(this) { ready, offline ->
+-            voiceReady = ready
+-            offlineVoiceAvailable = offline
+-        }
+-        setContent {
+-            MaterialTheme {
+-                Column(
+-                    modifier = Modifier.fillMaxSize().padding(24.dp),
+-                    horizontalAlignment = Alignment.CenterHorizontally,
+-                    verticalArrangement = Arrangement.Center
+-                ) {
+-                    Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
+-                    Button(
+-                        onClick = speechEngine::speakTestSentence,
+-                        modifier = Modifier.padding(vertical = 24.dp)
+-                    ) {
+-                        Text("Speak test sentence")
+-                    }
+-                    Text(if (voiceReady) "Voice ready" else "Voice not available")
+-                    Text("Offline voice: ${if (offlineVoiceAvailable) "yes" else "no"}")
+-                }
+-            }
+-        }
+-    }
+-
+-    override fun onDestroy() {
+-        speechEngine.shutdown()
+-        super.onDestroy()
+-    }
++    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); PdfTextExtractor.init(this); setContent { val vm: MainViewModel = viewModel(); val state by vm.state.collectAsStateWithLifecycle(); val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::choose) }; val current = state.chunks.getOrNull(state.speech.currentIndex)
++        MaterialTheme { Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium); Button({ picker.launch(arrayOf("application/pdf")) }) { Text("Choose PDF") }; state.fileName?.let { Text(it) }; state.status?.let { Text(it) }; if (state.chunks.isNotEmpty()) { Text("Extraction: ${state.extractionMs} ms · ${state.pages} pages · ${state.characters} characters", style = MaterialTheme.typography.bodySmall); Text(current?.text.orEmpty(), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())); Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}"); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { Button(vm::previous) { Text("Previous") }; Button(vm::playPause) { Text(if (state.speech.playing) "Pause" else "Play") }; Button(vm::next) { Text("Next") } } }; Text(if (state.speech.ready) "Voice ready" else "Voice not available"); Text("Offline voice: ${if (state.speech.offlineVoice) "yes" else "no"}") } }
++    } }
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..fbe8ead817ec85c64562b334871c508ace392836
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt
+@@ -0,0 +1,22 @@
++package com.pdfvoicereader.app.pdf
++
++import android.content.ContentResolver
++import android.net.Uri
++import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
++import com.tom_roush.pdfbox.pdmodel.PDDocument
++import com.tom_roush.pdfbox.text.PDFTextStripper
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++
++data class PdfPage(val number: Int, val rawText: String)
++sealed class PdfExtractionResult { data class Success(val pages: List<PdfPage>): PdfExtractionResult(); data class Failure(val error: Throwable): PdfExtractionResult() }
++class PdfTextExtractor(private val resolver: ContentResolver) {
++    suspend fun extract(uri: Uri): PdfExtractionResult = withContext(Dispatchers.IO) {
++        try { resolver.openInputStream(uri)?.use { input -> PDDocument.load(input).use { document ->
++            val stripper = PDFTextStripper().apply { sortByPosition = true }
++            PdfExtractionResult.Success((1..document.numberOfPages).map { page -> stripper.startPage = page; stripper.endPage = page; PdfPage(page, stripper.getText(document)) })
++        } } ?: PdfExtractionResult.Failure(IllegalStateException("Unable to open PDF"))
++        } catch (error: Throwable) { PdfExtractionResult.Failure(error) }
++    }
++    companion object { fun init(context: android.content.Context) { PDFBoxResourceLoader.init(context.applicationContext) } }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+index e26439ceaf89aaa26ada603e763922293e8af64f..c7aca859d91f4ce8e815d4b87c380a90c8bf17f1
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+@@ -2,39 +2,33 @@
+ 
+ import android.content.Context
+ import android.speech.tts.TextToSpeech
++import android.speech.tts.UtteranceProgressListener
++import com.pdfvoicereader.app.text.Chunk
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
+ import java.util.Locale
+ 
+-class SpeechEngine(
+-    context: Context,
+-    private val onStateChanged: (Boolean, Boolean) -> Unit
+-) : TextToSpeech.OnInitListener {
+-    private val textToSpeech = TextToSpeech(context, this)
+-    private var initialized = false
+-
++data class SpeechState(val ready: Boolean = false, val offlineVoice: Boolean = false, val currentIndex: Int = 0, val playing: Boolean = false, val ended: Boolean = false)
++class SpeechEngine(context: Context, private val onStateChanged: (Boolean, Boolean) -> Unit = { _, _ -> }) : TextToSpeech.OnInitListener {
++    private val tts = TextToSpeech(context, this); private val mutableState = MutableStateFlow(SpeechState()); val state: StateFlow<SpeechState> = mutableState
++    private var chunks = emptyList<Chunk>(); private var stopped = false
+     override fun onInit(status: Int) {
+-        initialized = status == TextToSpeech.SUCCESS
+-        val locale = Locale.getDefault()
+-        if (initialized) {
+-            textToSpeech.language = locale
+-        }
+-        val offlineVoiceAvailable = initialized && textToSpeech.voices.orEmpty().any {
+-            it.locale.language == locale.language && !it.isNetworkConnectionRequired
+-        }
+-        onStateChanged(initialized, offlineVoiceAvailable)
++        val ready = status == TextToSpeech.SUCCESS; if (ready) tts.language = Locale.getDefault()
++        val offline = ready && tts.voices.orEmpty().any { it.locale.language == Locale.getDefault().language && !it.isNetworkConnectionRequired }
++        mutableState.value = mutableState.value.copy(ready = ready, offlineVoice = offline); onStateChanged(ready, offline)
++        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
++            override fun onStart(id: String) { id.substringAfter("chunk-").toIntOrNull()?.let { mutableState.value = mutableState.value.copy(currentIndex = it, playing = true) } }
++            override fun onDone(id: String) { if (stopped) return; val index = id.substringAfter("chunk-").toIntOrNull() ?: return; if (index + 1 < chunks.size) speakRange(index + 1) else mutableState.value = mutableState.value.copy(currentIndex = index, playing = false, ended = true) }
++            override fun onError(id: String) = Unit
++        })
+     }
+-
+-    fun speakTestSentence() {
+-        if (initialized) {
+-            textToSpeech.speak(
+-                "This is a test of the PDF voice reader.",
+-                TextToSpeech.QUEUE_FLUSH,
+-                null,
+-                "test-sentence"
+-            )
+-        }
+-    }
+-
+-    fun shutdown() {
+-        textToSpeech.shutdown()
+-    }
++    fun speakTestSentence() { if (mutableState.value.ready) tts.speak("This is a test of the PDF voice reader.", TextToSpeech.QUEUE_FLUSH, null, "test-sentence") }
++    fun load(newChunks: List<Chunk>) { stop(); chunks = newChunks; mutableState.value = mutableState.value.copy(currentIndex = 0, ended = false) }
++    fun play(fromIndex: Int) { if (chunks.isNotEmpty()) speakRange(fromIndex.coerceIn(chunks.indices)) }
++    private fun speakRange(index: Int) { stopped = false; mutableState.value = mutableState.value.copy(currentIndex = index, playing = true, ended = false); tts.speak(chunks[index].text, TextToSpeech.QUEUE_FLUSH, null, "chunk-$index") }
++    fun pause() { stopped = true; tts.stop(); mutableState.value = mutableState.value.copy(playing = false) }
++    fun stop() { stopped = true; tts.stop(); mutableState.value = mutableState.value.copy(playing = false) }
++    fun next() { if (chunks.isNotEmpty()) play((mutableState.value.currentIndex + 1).coerceAtMost(chunks.lastIndex)) }
++    fun previous() { if (chunks.isNotEmpty()) play((mutableState.value.currentIndex - 1).coerceAtLeast(0)) }
++    fun shutdown() { tts.shutdown() }
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..369e9da6e3ce458e157201391afd92326e4507ce
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt
+@@ -0,0 +1,3 @@
++package com.pdfvoicereader.app.text
++
++data class Chunk(val page: Int, val indexInDocument: Int, val text: String)
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e5078e2ad18d0886a094f4956b26016e2629299
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt
+@@ -0,0 +1,21 @@
++package com.pdfvoicereader.app.text
++
++object SentenceChunker {
++    fun chunk(cleaned: String, page: Int, startIndex: Int = 0): List<Chunk> {
++        if (cleaned.isBlank()) return emptyList()
++        val pieces = cleaned.split(Regex("(?<=[.!?])\\s+|\\n\\n")).map(String::trim).filter(String::isNotEmpty)
++        val result = mutableListOf<String>(); var current = ""
++        for (piece in pieces) {
++            if (piece.length > 1000) {
++                if (current.isNotEmpty()) { result += current; current = "" }
++                var rest = piece
++                while (rest.length > 1000) { val cut = rest.lastIndexOf(' ', 999).let { if (it < 1) 1000 else it }; result += rest.substring(0, cut).trim(); rest = rest.substring(cut).trim() }
++                current = rest
++            } else if (current.isEmpty()) current = piece
++            else if (current.length < 200 || current.length + piece.length + 1 <= 500) current += " $piece"
++            else { result += current; current = piece }
++        }
++        if (current.isNotEmpty()) result += current
++        return result.filter(String::isNotEmpty).mapIndexed { i, text -> Chunk(page, startIndex + i, text) }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ecc142936124e7c9d1cfc7dbb20b6a2ebd764dd
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt
+@@ -0,0 +1,11 @@
++package com.pdfvoicereader.app.text
++
++object TextCleaner {
++    fun clean(raw: String): String {
++        val fixed = raw.replace(Regex("-(?:\\r?\\n)(?=[a-z])"), "")
++        val lines = fixed.lines().filterNot { it.trim().matches(Regex("\\d+")) }
++        return lines.joinToString("\n") { it.replace(Regex("[ \\t]+"), " ").trim() }
++            .replace(Regex("[ \\t]*\\n[ \\t]*\\n[ \\t]*"), "\n\n")
++            .replace(Regex("(?<!\\n)\\n(?!\\n)"), " ").replace(Regex(" {2,}"), " ").trim()
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c15ff8a3c72cc83a624c9ec41769d82c6bc87d14
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -0,0 +1,26 @@
++package com.pdfvoicereader.app.ui
++
++import android.app.Application
++import android.net.Uri
++import androidx.lifecycle.AndroidViewModel
++import androidx.lifecycle.viewModelScope
++import com.pdfvoicereader.app.pdf.PdfExtractionResult
++import com.pdfvoicereader.app.pdf.PdfTextExtractor
++import com.pdfvoicereader.app.speech.SpeechEngine
++import com.pdfvoicereader.app.speech.SpeechState
++import com.pdfvoicereader.app.text.Chunk
++import com.pdfvoicereader.app.text.SentenceChunker
++import com.pdfvoicereader.app.text.TextCleaner
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.launch
++
++data class ReaderState(val fileName: String? = null, val status: String? = null, val pages: Int = 0, val characters: Int = 0, val extractionMs: Long = 0, val chunks: List<Chunk> = emptyList(), val speech: SpeechState = SpeechState())
++class MainViewModel(app: Application) : AndroidViewModel(app) {
++    private val engine = SpeechEngine(app) { _, _ -> }; private val mutableState = MutableStateFlow(ReaderState()); val state: StateFlow<ReaderState> = mutableState
++    init { viewModelScope.launch { engine.state.collect { mutableState.value = mutableState.value.copy(speech = it) } } }
++    fun choose(uri: Uri) { viewModelScope.launch { mutableState.value = mutableState.value.copy(status = "Reading PDF...", fileName = getFileName(uri)); val started = System.currentTimeMillis(); when (val result = PdfTextExtractor(getApplication<Application>().contentResolver).extract(uri)) { is PdfExtractionResult.Failure -> mutableState.value = mutableState.value.copy(status = "Could not open this PDF"); is PdfExtractionResult.Success -> { var index = 0; val chunks = result.pages.flatMap { page -> SentenceChunker.chunk(TextCleaner.clean(page.rawText), page.number, index).also { index += it.size } }; val chars = result.pages.sumOf { TextCleaner.clean(it.rawText).length }; engine.load(chunks); mutableState.value = mutableState.value.copy(status = if (chunks.isEmpty()) "No readable text found in this PDF" else "Ready: ${result.pages.size} pages, ${chunks.size} sentences", pages = result.pages.size, characters = chars, extractionMs = System.currentTimeMillis() - started, chunks = chunks) } } } }
++    private fun getFileName(uri: Uri): String = getApplication<Application>().contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else uri.lastPathSegment ?: "PDF" } ?: uri.lastPathSegment ?: "PDF"
++    fun playPause() { if (mutableState.value.speech.playing) engine.pause() else engine.play(mutableState.value.speech.currentIndex) }; fun previous() = engine.previous(); fun next() = engine.next()
++    override fun onCleared() { engine.shutdown(); super.onCleared() }
++}
+diff --git a/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..550610edf3b8382959959ad0c8ae8bdc92ff781b
+--- /dev/null
++++ b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt
+@@ -0,0 +1,10 @@
++package com.pdfvoicereader.app.text
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class SentenceChunkerTest {
++    @Test fun emptyIsEmpty() { assertTrue(SentenceChunker.chunk("", 1).isEmpty()) }
++    @Test fun mergesShortSentences() { assertEquals(1, SentenceChunker.chunk("One. Two.", 1).size) }
++    @Test fun splitsLongSentenceAndKeepsText() { val text = "word ".repeat(600).trim(); val chunks = SentenceChunker.chunk(text, 1); assertTrue(chunks.all { it.text.length <= 1000 }); assertEquals(text.replace(Regex("\\s+"), " "), chunks.joinToString(" ") { it.text }.replace(Regex("\\s+"), " ")) }
++}
+diff --git a/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f69ebbdb161222f7540da0c384bfe7ac82f266d
+--- /dev/null
++++ b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt
+@@ -0,0 +1,9 @@
++package com.pdfvoicereader.app.text
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class TextCleanerTest {
++    @Test fun cleansLinesAndHyphens() { assertEquals("information well-known words", TextCleaner.clean("infor-\nmation\n12\nwell-known  words")) }
++    @Test fun keepsParagraphs() { assertEquals("one two\n\nthree", TextCleaner.clean("one\ntwo\n\nthree")) }
++}
+diff --git a/android_pdf_reader/results/002-result.md b/android_pdf_reader/results/002-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a798429116d529bd674de7d14494f38be3be8479
+--- /dev/null
++++ b/android_pdf_reader/results/002-result.md
+@@ -0,0 +1,9 @@
++# Result format
++
++- Task: 002 Pick a PDF and read it aloud
++- Status: DONE_UNVERIFIED
++- Summary: Added PdfBox PDF extraction, conservative text cleaning, sentence chunking, TTS playback controls, rotation-safe ViewModel state, PDF picker UI, and pure Kotlin unit tests. Gradle verification could not start because the wrapper attempted a network download that this environment denied.
++- Files changed: `app/build.gradle.kts`; `app/src/main/java/com/pdfvoicereader/app/MainActivity.kt`; `app/src/main/java/com/pdfvoicereader/app/pdf/PdfTextExtractor.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt`; `app/src/main/java/com/pdfvoicereader/app/text/Chunk.kt`; `app/src/main/java/com/pdfvoicereader/app/text/TextCleaner.kt`; `app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt`; `app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt`; `app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt`
++- Commands run: `./gradlew.bat test` — tail: `Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`; `java.net.SocketException: Permission denied: no further information`; `git diff --stat; git status --short` — failed before inspection: `fatal: detected dubious ownership in repository`.
++- Acceptance checks: `PdfTextExtractor` with PdfBox-Android 2.0.27.0, per-page sorted extraction and result errors — NOT CHECKED; `TextCleaner` requirements — NOT CHECKED; `SentenceChunker` requirements and tests — NOT CHECKED; `SpeechEngine` load/play/pause/previous/next/state/callback handling — NOT CHECKED; Compose picker/status/measurements/current sentence/controls/voice status — NOT CHECKED; extraction off main thread — PASS by implementation using `withContext(Dispatchers.IO)`; rotation state held in ViewModel — NOT CHECKED; `./gradlew assembleDebug` — NOT CHECKED; `./gradlew test` — NOT CHECKED.
++- Questions or problems: PdfBox-Android version requested is 2.0.27.0; dependency resolution was not reached because Gradle distribution download was denied. Owner must run `./gradlew assembleDebug` and `./gradlew test` in Android Studio or a network-enabled environment and resolve any compile issues. No surprising resolved-version information is available.
+
+codex
+Implemented task 002 and wrote the result file:
+
+[results/002-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/002-result.md)
+
+Status: `DONE_UNVERIFIED` because Gradle could not download its distribution due to denied network access.
+tokens used
+46,074
+Implemented task 002 and wrote the result file:
+
+[results/002-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/002-result.md)
+
+Status: `DONE_UNVERIFIED` because Gradle could not download its distribution due to denied network access.

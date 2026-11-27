@@ -1,0 +1,939 @@
+Task: 009
+Started: 2026-11-09T19:37:56.746Z
+Finished: 2026-11-09T19:41:52.750Z
+Exit code: 0
+Result file written: true
+
+.FLAG_GRANT_READ_URI_PERMISSION)
++                    } catch (error: Exception) {
++                    }
+                     vm.choose(it)
++                    showLibrary = false
+                 }
+             }
+-            val current = state.chunks.getOrNull(state.speech.currentIndex)
+-            var pageInput by remember { mutableStateOf("") }
+-            var showVoiceSettings by remember { mutableStateOf(false) }
+-            var notificationRequested by remember { mutableStateOf(false) }
+             val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+-            MaterialTheme {
+-                Column(
+-                    Modifier.fillMaxSize().padding(24.dp),
+-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+-                ) {
+-                    Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
+-                    Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Choose PDF") }
+-                    Button(onClick = { showVoiceSettings = true }) { Text("Voice settings") }
+-                    state.fileName?.let { Text(it) }
+-                    state.status?.let { Text(it) }
+-                    if (state.chunks.isNotEmpty()) {
+-                        Text("Extraction: ${state.extractionMs} ms · ${state.pages} pages · ${state.characters} characters", style = MaterialTheme.typography.bodySmall)
+-                        Text(current?.text.orEmpty(), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()))
+-                        Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}")
+-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+-                            Button(onClick = vm::previous) { Text("Previous") }
+-                            Button(onClick = {
+-                                if (Build.VERSION.SDK_INT >= 33 && !notificationRequested) {
+-                                    notificationRequested = true
+-                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+-                                }
+-                                vm.playPause()
+-                            }) { Text(if (state.speech.playing) "Pause" else "Play") }
+-                            Button(onClick = vm::next) { Text("Next") }
++            LaunchedEffect(state.chunks.isNotEmpty()) {
++                if (!initialStateHandled && state.chunks.isNotEmpty()) {
++                    showLibrary = false
++                    initialStateHandled = true
++                }
++            }
++            BackHandler(enabled = !showLibrary) { showLibrary = true }
++            PdfReaderTheme {
++                Surface(color = MaterialTheme.colorScheme.background) {
++                    if (showLibrary) {
++                        LibraryScreen(state, { picker.launch(arrayOf("application/pdf")) }, { showVoiceSettings = true }, { showLibrary = false }) { entry ->
++                            vm.openFromLibrary(entry)
++                            showLibrary = false
+                         }
+-                        Text("Page ${current?.page ?: 0} of ${state.pages}")
+-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+-                            Button(onClick = vm::previousPage) { Text("Prev page") }
+-                            Button(onClick = vm::nextPage) { Text("Next page") }
+-                        }
+-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                            OutlinedTextField(value = pageInput, onValueChange = { pageInput = it }, label = { Text("Page") }, modifier = Modifier.weight(1f), singleLine = true)
+-                            Button(onClick = { pageInput.toIntOrNull()?.let(vm::goToPage) }) { Text("Go") }
+-                        }
+-                    }
+-                    if (state.chunks.isEmpty() && state.library.isNotEmpty()) {
+-                        Text("Recent files", style = MaterialTheme.typography.titleLarge)
+-                        LazyColumn(Modifier.fillMaxWidth()) {
+-                            items(state.library) { entry ->
+-                                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+-                                    Button(onClick = { vm.openFromLibrary(entry) }, modifier = Modifier.fillMaxWidth()) { Text(entry.name) }
+-                                    Text("Page ${entry.page} of ${entry.totalPages}", style = MaterialTheme.typography.bodySmall)
+-                                }
++                    } else {
++                        PlayerScreen(state, { showLibrary = true }, { showVoiceSettings = true }, vm::previous, vm::next, {
++                            if (Build.VERSION.SDK_INT >= 33 && !notificationRequested) {
++                                notificationRequested = true
++                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                             }
+-                        }
++                            vm.playPause()
++                        }, vm::previousPage, vm::nextPage, vm::goToPage)
+                     }
+-                    Text(if (state.speech.ready) "Voice ready" else "Voice not available")
+-                    Text("Offline voice: ${if (state.speech.offlineVoice) "yes" else "no"}")
+-                }
+-                if (showVoiceSettings) {
+-                    var selectedRate by remember(state.speech.rate) { mutableStateOf(state.speech.rate) }
+-                    AlertDialog(
+-                        onDismissRequest = { showVoiceSettings = false },
+-                        title = { Text("Voice settings") },
+-                        text = {
+-                            Column {
+-                                Text("Speed: ${"%.1f".format(selectedRate)}x")
+-                                Slider(value = selectedRate, onValueChange = { selectedRate = it }, onValueChangeFinished = { vm.setRate(selectedRate) }, valueRange = com.pdfvoicereader.app.settings.SpeedRange.MIN..com.pdfvoicereader.app.settings.SpeedRange.MAX, steps = 14)
+-                                val voices = vm.voices()
+-                                if (voices.isEmpty()) Text("No offline voices found for this language. Install one in Android text-to-speech settings.") else LazyColumn {
+-                                    items(voices) { voice ->
+-                                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+-                                            RadioButton(selected = state.speech.voiceName == voice.name, onClick = { vm.setVoice(voice.name) })
+-                                            Text(voice.label, modifier = Modifier.padding(top = 12.dp))
+-                                        }
+-                                    }
+-                                }
+-                            }
+-                        },
+-                        confirmButton = { Button(onClick = vm::preview) { Text("Preview") } },
+-                        dismissButton = { Button(onClick = { showVoiceSettings = false }) { Text("Close") } }
+-                    )
++                    if (showVoiceSettings) VoiceSettingsDialog(state, vm) { showVoiceSettings = false }
+                 }
+             }
+         }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/LibraryScreen.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/LibraryScreen.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9bf3c96c6f9e8b23d730d7e36bd9ffdf8d1f460
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/LibraryScreen.kt
+@@ -0,0 +1,54 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material3.Button
++import androidx.compose.material3.Card
++import androidx.compose.material3.LinearProgressIndicator
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import com.pdfvoicereader.app.library.LibraryEntry
++
++@Composable
++fun LibraryScreen(state: ReaderState, onChoose: () -> Unit, onVoiceSettings: () -> Unit, onNowPlaying: () -> Unit, onOpenEntry: (LibraryEntry) -> Unit) {
++    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onChoose, modifier = Modifier.weight(1f)) { Text("Choose PDF") }
++            Button(onClick = onVoiceSettings, modifier = Modifier.weight(1f)) { Text("Voice settings") }
++        }
++        if (state.chunks.isNotEmpty()) {
++            Card(onClick = onNowPlaying, modifier = Modifier.fillMaxWidth()) {
++                Column(Modifier.padding(12.dp)) {
++                    Text("Now playing", style = MaterialTheme.typography.titleMedium)
++                    Text(state.fileName.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
++                    Text("Page ${state.chunks.getOrNull(state.speech.currentIndex)?.page ?: 0} of ${state.pages}", style = MaterialTheme.typography.bodySmall)
++                }
++            }
++        }
++        Text("Recent files", style = MaterialTheme.typography.titleLarge)
++        if (state.library.isEmpty()) Text("No files yet. Tap Choose PDF.") else LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++            items(state.library) { entry ->
++                Card(onClick = { onOpenEntry(entry) }, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
++                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
++                        Text("Page ${entry.page} of ${entry.totalPages}", style = MaterialTheme.typography.bodySmall)
++                        LinearProgressIndicator(progress = { if (entry.totalPages > 0) entry.page.toFloat() / entry.totalPages else 0f }, modifier = Modifier.fillMaxWidth())
++                    }
++                }
++            }
++        }
++        Text(if (state.speech.ready) "Voice ready" else "Voice not available", style = MaterialTheme.typography.bodySmall)
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/PlayerScreen.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/PlayerScreen.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..55fa9e82196f1a9ef34bdbdcaf7897b719a791a7
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/PlayerScreen.kt
+@@ -0,0 +1,60 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.weight
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Button
++import androidx.compose.material3.LinearProgressIndicator
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.input.KeyboardOptions
++import androidx.compose.ui.text.input.KeyboardType
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++
++@Composable
++fun PlayerScreen(state: ReaderState, onLibrary: () -> Unit, onVoiceSettings: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onPlayPause: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit, onGoToPage: (Int) -> Unit) {
++    val current = state.chunks.getOrNull(state.speech.currentIndex)
++    var pageInput by remember { mutableStateOf("") }
++    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onLibrary, modifier = Modifier.weight(1f)) { Text("Library") }
++            Button(onClick = onVoiceSettings, modifier = Modifier.weight(1f)) { Text("Voice") }
++        }
++        Text(state.fileName.orEmpty(), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
++        Text("Page ${current?.page ?: 0} of ${state.pages}", style = MaterialTheme.typography.titleMedium)
++        if (state.status != null && !state.status.startsWith("Ready:")) Text(state.status)
++        Text(current?.text.orEmpty(), fontSize = 26.sp, lineHeight = 36.sp, modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), color = MaterialTheme.colorScheme.onBackground)
++        LinearProgressIndicator(progress = { if (state.chunks.isNotEmpty()) (state.speech.currentIndex + 1).toFloat() / state.chunks.size else 0f }, modifier = Modifier.fillMaxWidth())
++        Text("Sentence ${if (state.chunks.isNotEmpty()) state.speech.currentIndex + 1 else 0} of ${state.chunks.size}", style = MaterialTheme.typography.bodySmall)
++        Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onPrevious, modifier = Modifier.weight(1f)) { Text("Previous") }
++            Button(onClick = onPlayPause, modifier = Modifier.weight(2f).fillMaxSize()) { Text(if (state.speech.playing) "Pause" else "Play", fontSize = 24.sp) }
++            Button(onClick = onNext, modifier = Modifier.weight(1f)) { Text("Next") }
++        }
++        Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onPreviousPage, modifier = Modifier.weight(1f).fillMaxSize()) { Text("Prev page") }
++            Button(onClick = onNextPage, modifier = Modifier.weight(1f).fillMaxSize()) { Text("Next page") }
++        }
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            OutlinedTextField(value = pageInput, onValueChange = { pageInput = it }, label = { Text("Page") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
++            Button(onClick = { pageInput.toIntOrNull()?.let(onGoToPage) }) { Text("Go") }
++        }
++        Text("Extraction ${state.extractionMs} ms В· ${state.pages} pages В· ${state.characters} characters", style = MaterialTheme.typography.bodySmall)
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/Theme.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/Theme.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c30e642d38d600c53de505e002a5b82def8aca8e
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/Theme.kt
+@@ -0,0 +1,13 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.darkColorScheme
++import androidx.compose.material3.lightColorScheme
++import androidx.compose.runtime.Composable
++
++@Composable
++fun PdfReaderTheme(content: @Composable () -> Unit) {
++    val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
++    MaterialTheme(colorScheme = colors, content = content)
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/VoiceSettingsDialog.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/VoiceSettingsDialog.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6df03f1a8570dfd99f3bd28eae722f9b8511f78
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/VoiceSettingsDialog.kt
+@@ -0,0 +1,42 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Button
++import androidx.compose.material3.RadioButton
++import androidx.compose.material3.Slider
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++import com.pdfvoicereader.app.settings.SpeedRange
++
++@Composable
++fun VoiceSettingsDialog(state: ReaderState, vm: MainViewModel, onClose: () -> Unit) {
++    var selectedRate by remember(state.speech.rate) { mutableStateOf(state.speech.rate) }
++    AlertDialog(onDismissRequest = onClose, title = { Text("Voice settings") }, text = {
++        Column {
++            Text("Speed: ${"%.1f".format(selectedRate)}x")
++            Slider(value = selectedRate, onValueChange = { selectedRate = it }, onValueChangeFinished = { vm.setRate(selectedRate) }, valueRange = SpeedRange.MIN..SpeedRange.MAX, steps = 14)
++            val voices = vm.voices()
++            if (voices.isEmpty()) Text("No offline voices found for this language. Install one in Android text-to-speech settings.") else LazyColumn(Modifier.heightIn(max = 320.dp)) {
++                items(voices) { voice ->
++                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
++                        RadioButton(selected = state.speech.voiceName == voice.name, onClick = { vm.setVoice(voice.name) })
++                        Text(voice.label, modifier = Modifier.padding(top = 12.dp))
++                    }
++                }
++            }
++        }
++    }, confirmButton = { Button(onClick = vm::preview) { Text("Preview") } }, dismissButton = { Button(onClick = onClose) { Text("Close") } })
++}
+
+codex
+The UI split is now in place: library cards with progress, a full-height player with large controls, back-to-library behavior, system dark/light theme, and a bounded voice list dialog. I’m running the project checks now; if the environment blocks Gradle, I’ll report that exactly and avoid repeated retries.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command ".\\gradlew.bat test" in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 9131ms:
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command ".\\gradlew.bat assembleDebug" in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 8939ms:
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+
+codex
+Both required Gradle commands were attempted once and stopped at the wrapper download because network access is denied in this environment. I’m doing a final diff check and writing the mandated `DONE_UNVERIFIED` result with the exact failure tails and owner-side verification steps.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --check; git status --short' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 335ms:
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1>,<param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1>,<param2>...]
+                          synonym for --dirstat=files,<param1>,<param2>...
+    --check               warn if changes introduce conflict markers or whitespace errors
+    --summary             condensed summary such as creations, renames and mode changes
+    --name-only           show only names of changed files
+    --name-status         show only names and status of changed files
+    --stat[=<width>[,<name-width>[,<count>]]]
+                          generate diffstat
+    --stat-width <width>  generate diffstat with a given width
+    --stat-name-width <width>
+                          generate diffstat with a given name width
+    --stat-graph-width <width>
+                          generate diffstat with a given graph width
+    --stat-count <count>  generate diffstat with limited lines
+    --[no-]compact-summary
+                          generate compact summary in diffstat
+    --binary              output a binary diff that can be applied
+    --[no-]full-index     show full pre- and post-image object names on the "index" lines
+    --[no-]color[=<when>] show colored diff
+    --ws-error-highlight <kind>
+                          highlight whitespace errors in the 'context', 'old' or 'new' lines in the diff
+    -z                    do not munge pathnames and use NULs as output field terminators in --raw or --numstat
+    --[no-]abbrev[=<n>]   use <n> digits to display object names
+    --src-prefix <prefix> show the given source prefix instead of "a/"
+    --dst-prefix <prefix> show the given destination prefix instead of "b/"
+    --line-prefix <prefix>
+                          prepend an additional prefix to every line of output
+    --no-prefix           do not show any source or destination prefix
+    --default-prefix      use default prefixes a/ and b/
+    --inter-hunk-context <n>
+                          show context between diff hunks up to the specified number of lines
+    --output-indicator-new <char>
+                          specify the character to indicate a new line instead of '+'
+    --output-indicator-old <char>
+                          specify the character to indicate an old line instead of '-'
+    --output-indicator-context <char>
+                          specify the character to indicate a context instead of ' '
+
+Diff rename options
+    -B, --break-rewrites[=<n>[/<m>]]
+                          break complete rewrite changes into pairs of delete and create
+    -M, --find-renames[=<n>]
+                          detect renames
+    -D, --irreversible-delete
+                          omit the preimage for deletes
+    -C, --find-copies[=<n>]
+                          detect copies
+    --[no-]find-copies-harder
+                          use unmodified files as source to find copies
+    --no-renames          disable rename detection
+    --[no-]rename-empty   use empty blobs as rename source
+    --[no-]follow         continue listing the history of a file beyond renames
+    -l <n>                prevent rename/copy detection if the number of rename/copy targets exceeds given limit
+
+Diff algorithm options
+    --minimal             produce the smallest possible diff
+    -w, --ignore-all-space
+                          ignore whitespace when comparing lines
+    -b, --ignore-space-change
+                          ignore changes in amount of whitespace
+    --ignore-space-at-eol ignore changes in whitespace at EOL
+    --ignore-cr-at-eol    ignore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents'
+'C:/Users/bagda/Documents' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\009-result.md
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index b7b898cb6f112770b33733af32a69edf44b62c8a..4675c759c06efdc96395fc1c2d6053bf2f2c5131
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -1,41 +1,29 @@
+ package com.pdfvoicereader.app
+ 
++import android.Manifest
++import android.content.Intent
++import android.os.Build
+ import android.os.Bundle
+ import androidx.activity.ComponentActivity
++import androidx.activity.compose.BackHandler
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.compose.setContent
+ import androidx.activity.result.contract.ActivityResultContracts
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.verticalScroll
+-import androidx.compose.material3.Button
+-import androidx.compose.material3.AlertDialog
+-import androidx.compose.material3.RadioButton
+-import androidx.compose.material3.Slider
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.OutlinedTextField
+-import androidx.compose.material3.Text
++import androidx.compose.material3.Surface
++import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+-import androidx.compose.runtime.LaunchedEffect
+-import android.os.Build
+-import android.Manifest
+-import android.content.Intent
+-import androidx.compose.foundation.lazy.LazyColumn
+-import androidx.compose.foundation.lazy.items
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.lifecycle.viewmodel.compose.viewModel
+ import com.pdfvoicereader.app.pdf.PdfTextExtractor
++import com.pdfvoicereader.app.ui.LibraryScreen
+ import com.pdfvoicereader.app.ui.MainViewModel
++import com.pdfvoicereader.app.ui.PlayerScreen
++import com.pdfvoicereader.app.ui.PdfReaderTheme
++import com.pdfvoicereader.app.ui.VoiceSettingsDialog
+ 
+ class MainActivity : ComponentActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+@@ -44,89 +32,45 @@
+         setContent {
+             val vm: MainViewModel = viewModel()
+             val state by vm.state.collectAsStateWithLifecycle()
++            var showLibrary by remember { mutableStateOf(true) }
++            var initialStateHandled by remember { mutableStateOf(false) }
++            var showVoiceSettings by remember { mutableStateOf(false) }
++            var notificationRequested by remember { mutableStateOf(false) }
+             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                 uri?.let {
+-                    try { contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (error: Exception) { }
++                    try {
++                        contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
++                    } catch (error: Exception) {
++                    }
+                     vm.choose(it)
++                    showLibrary = false
+                 }
+             }
+-            val current = state.chunks.getOrNull(state.speech.currentIndex)
+-            var pageInput by remember { mutableStateOf("") }
+-            var showVoiceSettings by remember { mutableStateOf(false) }
+-            var notificationRequested by remember { mutableStateOf(false) }
+             val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+-            MaterialTheme {
+-                Column(
+-                    Modifier.fillMaxSize().padding(24.dp),
+-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+-                ) {
+-                    Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
+-                    Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Choose PDF") }
+-                    Button(onClick = { showVoiceSettings = true }) { Text("Voice settings") }
+-                    state.fileName?.let { Text(it) }
+-                    state.status?.let { Text(it) }
+-                    if (state.chunks.isNotEmpty()) {
+-                        Text("Extraction: ${state.extractionMs} ms · ${state.pages} pages · ${state.characters} characters", style = MaterialTheme.typography.bodySmall)
+-                        Text(current?.text.orEmpty(), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()))
+-                        Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}")
+-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+-                            Button(onClick = vm::previous) { Text("Previous") }
+-                            Button(onClick = {
+-                                if (Build.VERSION.SDK_INT >= 33 && !notificationRequested) {
+-                                    notificationRequested = true
+-                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+-                                }
+-                                vm.playPause()
+-                            }) { Text(if (state.speech.playing) "Pause" else "Play") }
+-                            Button(onClick = vm::next) { Text("Next") }
++            LaunchedEffect(state.chunks.isNotEmpty()) {
++                if (!initialStateHandled && state.chunks.isNotEmpty()) {
++                    showLibrary = false
++                    initialStateHandled = true
++                }
++            }
++            BackHandler(enabled = !showLibrary) { showLibrary = true }
++            PdfReaderTheme {
++                Surface(color = MaterialTheme.colorScheme.background) {
++                    if (showLibrary) {
++                        LibraryScreen(state, { picker.launch(arrayOf("application/pdf")) }, { showVoiceSettings = true }, { showLibrary = false }) { entry ->
++                            vm.openFromLibrary(entry)
++                            showLibrary = false
+                         }
+-                        Text("Page ${current?.page ?: 0} of ${state.pages}")
+-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+-                            Button(onClick = vm::previousPage) { Text("Prev page") }
+-                            Button(onClick = vm::nextPage) { Text("Next page") }
+-                        }
+-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                            OutlinedTextField(value = pageInput, onValueChange = { pageInput = it }, label = { Text("Page") }, modifier = Modifier.weight(1f), singleLine = true)
+-                            Button(onClick = { pageInput.toIntOrNull()?.let(vm::goToPage) }) { Text("Go") }
+-                        }
+-                    }
+-                    if (state.chunks.isEmpty() && state.library.isNotEmpty()) {
+-                        Text("Recent files", style = MaterialTheme.typography.titleLarge)
+-                        LazyColumn(Modifier.fillMaxWidth()) {
+-                            items(state.library) { entry ->
+-                                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+-                                    Button(onClick = { vm.openFromLibrary(entry) }, modifier = Modifier.fillMaxWidth()) { Text(entry.name) }
+-                                    Text("Page ${entry.page} of ${entry.totalPages}", style = MaterialTheme.typography.bodySmall)
+-                                }
++                    } else {
++                        PlayerScreen(state, { showLibrary = true }, { showVoiceSettings = true }, vm::previous, vm::next, {
++                            if (Build.VERSION.SDK_INT >= 33 && !notificationRequested) {
++                                notificationRequested = true
++                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                             }
+-                        }
++                            vm.playPause()
++                        }, vm::previousPage, vm::nextPage, vm::goToPage)
+                     }
+-                    Text(if (state.speech.ready) "Voice ready" else "Voice not available")
+-                    Text("Offline voice: ${if (state.speech.offlineVoice) "yes" else "no"}")
+-                }
+-                if (showVoiceSettings) {
+-                    var selectedRate by remember(state.speech.rate) { mutableStateOf(state.speech.rate) }
+-                    AlertDialog(
+-                        onDismissRequest = { showVoiceSettings = false },
+-                        title = { Text("Voice settings") },
+-                        text = {
+-                            Column {
+-                                Text("Speed: ${"%.1f".format(selectedRate)}x")
+-                                Slider(value = selectedRate, onValueChange = { selectedRate = it }, onValueChangeFinished = { vm.setRate(selectedRate) }, valueRange = com.pdfvoicereader.app.settings.SpeedRange.MIN..com.pdfvoicereader.app.settings.SpeedRange.MAX, steps = 14)
+-                                val voices = vm.voices()
+-                                if (voices.isEmpty()) Text("No offline voices found for this language. Install one in Android text-to-speech settings.") else LazyColumn {
+-                                    items(voices) { voice ->
+-                                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+-                                            RadioButton(selected = state.speech.voiceName == voice.name, onClick = { vm.setVoice(voice.name) })
+-                                            Text(voice.label, modifier = Modifier.padding(top = 12.dp))
+-                                        }
+-                                    }
+-                                }
+-                            }
+-                        },
+-                        confirmButton = { Button(onClick = vm::preview) { Text("Preview") } },
+-                        dismissButton = { Button(onClick = { showVoiceSettings = false }) { Text("Close") } }
+-                    )
++                    if (showVoiceSettings) VoiceSettingsDialog(state, vm) { showVoiceSettings = false }
+                 }
+             }
+         }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/LibraryScreen.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/LibraryScreen.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9bf3c96c6f9e8b23d730d7e36bd9ffdf8d1f460
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/LibraryScreen.kt
+@@ -0,0 +1,54 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material3.Button
++import androidx.compose.material3.Card
++import androidx.compose.material3.LinearProgressIndicator
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import com.pdfvoicereader.app.library.LibraryEntry
++
++@Composable
++fun LibraryScreen(state: ReaderState, onChoose: () -> Unit, onVoiceSettings: () -> Unit, onNowPlaying: () -> Unit, onOpenEntry: (LibraryEntry) -> Unit) {
++    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onChoose, modifier = Modifier.weight(1f)) { Text("Choose PDF") }
++            Button(onClick = onVoiceSettings, modifier = Modifier.weight(1f)) { Text("Voice settings") }
++        }
++        if (state.chunks.isNotEmpty()) {
++            Card(onClick = onNowPlaying, modifier = Modifier.fillMaxWidth()) {
++                Column(Modifier.padding(12.dp)) {
++                    Text("Now playing", style = MaterialTheme.typography.titleMedium)
++                    Text(state.fileName.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
++                    Text("Page ${state.chunks.getOrNull(state.speech.currentIndex)?.page ?: 0} of ${state.pages}", style = MaterialTheme.typography.bodySmall)
++                }
++            }
++        }
++        Text("Recent files", style = MaterialTheme.typography.titleLarge)
++        if (state.library.isEmpty()) Text("No files yet. Tap Choose PDF.") else LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++            items(state.library) { entry ->
++                Card(onClick = { onOpenEntry(entry) }, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
++                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                        Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
++                        Text("Page ${entry.page} of ${entry.totalPages}", style = MaterialTheme.typography.bodySmall)
++                        LinearProgressIndicator(progress = { if (entry.totalPages > 0) entry.page.toFloat() / entry.totalPages else 0f }, modifier = Modifier.fillMaxWidth())
++                    }
++                }
++            }
++        }
++        Text(if (state.speech.ready) "Voice ready" else "Voice not available", style = MaterialTheme.typography.bodySmall)
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/PlayerScreen.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/PlayerScreen.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..55fa9e82196f1a9ef34bdbdcaf7897b719a791a7
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/PlayerScreen.kt
+@@ -0,0 +1,60 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.weight
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Button
++import androidx.compose.material3.LinearProgressIndicator
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.input.KeyboardOptions
++import androidx.compose.ui.text.input.KeyboardType
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++
++@Composable
++fun PlayerScreen(state: ReaderState, onLibrary: () -> Unit, onVoiceSettings: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onPlayPause: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit, onGoToPage: (Int) -> Unit) {
++    val current = state.chunks.getOrNull(state.speech.currentIndex)
++    var pageInput by remember { mutableStateOf("") }
++    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onLibrary, modifier = Modifier.weight(1f)) { Text("Library") }
++            Button(onClick = onVoiceSettings, modifier = Modifier.weight(1f)) { Text("Voice") }
++        }
++        Text(state.fileName.orEmpty(), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
++        Text("Page ${current?.page ?: 0} of ${state.pages}", style = MaterialTheme.typography.titleMedium)
++        if (state.status != null && !state.status.startsWith("Ready:")) Text(state.status)
++        Text(current?.text.orEmpty(), fontSize = 26.sp, lineHeight = 36.sp, modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), color = MaterialTheme.colorScheme.onBackground)
++        LinearProgressIndicator(progress = { if (state.chunks.isNotEmpty()) (state.speech.currentIndex + 1).toFloat() / state.chunks.size else 0f }, modifier = Modifier.fillMaxWidth())
++        Text("Sentence ${if (state.chunks.isNotEmpty()) state.speech.currentIndex + 1 else 0} of ${state.chunks.size}", style = MaterialTheme.typography.bodySmall)
++        Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onPrevious, modifier = Modifier.weight(1f)) { Text("Previous") }
++            Button(onClick = onPlayPause, modifier = Modifier.weight(2f).fillMaxSize()) { Text(if (state.speech.playing) "Pause" else "Play", fontSize = 24.sp) }
++            Button(onClick = onNext, modifier = Modifier.weight(1f)) { Text("Next") }
++        }
++        Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onPreviousPage, modifier = Modifier.weight(1f).fillMaxSize()) { Text("Prev page") }
++            Button(onClick = onNextPage, modifier = Modifier.weight(1f).fillMaxSize()) { Text("Next page") }
++        }
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            OutlinedTextField(value = pageInput, onValueChange = { pageInput = it }, label = { Text("Page") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
++            Button(onClick = { pageInput.toIntOrNull()?.let(onGoToPage) }) { Text("Go") }
++        }
++        Text("Extraction ${state.extractionMs} ms В· ${state.pages} pages В· ${state.characters} characters", style = MaterialTheme.typography.bodySmall)
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/Theme.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/Theme.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c30e642d38d600c53de505e002a5b82def8aca8e
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/Theme.kt
+@@ -0,0 +1,13 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.darkColorScheme
++import androidx.compose.material3.lightColorScheme
++import androidx.compose.runtime.Composable
++
++@Composable
++fun PdfReaderTheme(content: @Composable () -> Unit) {
++    val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
++    MaterialTheme(colorScheme = colors, content = content)
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/VoiceSettingsDialog.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/VoiceSettingsDialog.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6df03f1a8570dfd99f3bd28eae722f9b8511f78
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/VoiceSettingsDialog.kt
+@@ -0,0 +1,42 @@
++package com.pdfvoicereader.app.ui
++
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Button
++import androidx.compose.material3.RadioButton
++import androidx.compose.material3.Slider
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++import com.pdfvoicereader.app.settings.SpeedRange
++
++@Composable
++fun VoiceSettingsDialog(state: ReaderState, vm: MainViewModel, onClose: () -> Unit) {
++    var selectedRate by remember(state.speech.rate) { mutableStateOf(state.speech.rate) }
++    AlertDialog(onDismissRequest = onClose, title = { Text("Voice settings") }, text = {
++        Column {
++            Text("Speed: ${"%.1f".format(selectedRate)}x")
++            Slider(value = selectedRate, onValueChange = { selectedRate = it }, onValueChangeFinished = { vm.setRate(selectedRate) }, valueRange = SpeedRange.MIN..SpeedRange.MAX, steps = 14)
++            val voices = vm.voices()
++            if (voices.isEmpty()) Text("No offline voices found for this language. Install one in Android text-to-speech settings.") else LazyColumn(Modifier.heightIn(max = 320.dp)) {
++                items(voices) { voice ->
++                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
++                        RadioButton(selected = state.speech.voiceName == voice.name, onClick = { vm.setVoice(voice.name) })
++                        Text(voice.label, modifier = Modifier.padding(top = 12.dp))
++                    }
++                }
++            }
++        }
++    }, confirmButton = { Button(onClick = vm::preview) { Text("Preview") } }, dismissButton = { Button(onClick = onClose) { Text("Close") } })
++}
+diff --git a/android_pdf_reader/results/009-result.md b/android_pdf_reader/results/009-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..968104b41f74207b192f6bdd5c096b6f7a6bc031
+--- /dev/null
++++ b/android_pdf_reader/results/009-result.md
+@@ -0,0 +1,9 @@
++# Result format (copy into results/009-result.md)
++
++- Task: 009 library and player screens
++- Status: DONE_UNVERIFIED
++- Summary: Split the single crowded Compose screen into Library and Player screens. Added system light/dark theme handling, large player controls, recent-file cards with progress, screen switching, back handling, and a bounded voice-settings list. ViewModel, engine, service, library, and extraction code were not changed.
++- Files changed: `app/src/main/java/com/pdfvoicereader/app/MainActivity.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/Theme.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/LibraryScreen.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/PlayerScreen.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/VoiceSettingsDialog.kt`; `results/009-result.md`
++- Commands run: `Get-Content AGENTS.md`; `Get-Content DECISIONS.md`; `Get-Content docs/plan.md`; `Get-Content tasks/009-library-and-player-screens.md`; `Get-Content tasks/TEMPLATE.md` — read required instructions and task files. `./gradlew.bat test` — failed before Gradle started: `java.net.SocketException: Permission denied` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`. `./gradlew.bat assembleDebug` — failed before Gradle started with the same wrapper-download error. `git diff --check` / `git status --short` — could not run because Git reported the workspace as an unsafe repository owned by another Windows identity.
++- Acceptance checks: 1. FAIL (not run; Gradle/device unavailable); 2. FAIL (not run; Gradle/device unavailable); 3. FAIL (not run; Gradle/device unavailable); 4. FAIL (not run; Gradle/device unavailable); 5. FAIL (not run; Gradle/device unavailable); 6. FAIL (both commands blocked by wrapper download permission error).
++- Questions or problems: Owner should run `./gradlew test` and `./gradlew assembleDebug` in Android Studio or an environment with the Gradle 8.2.1 distribution available, then perform the five phone acceptance checks.
+
+codex
+Implemented task 009.
+
+- Added Library and Player screens
+- Added light/dark theme support
+- Added navigation and back handling
+- Added large playback controls and progress UI
+- Moved voice settings dialog with bounded voice list
+- No ViewModel, engine, service, storage, or extraction changes
+
+Gradle verification was blocked by denied network access downloading Gradle 8.2.1. Result recorded as [results/009-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/009-result.md).
+tokens used
+41,013
+Implemented task 009.
+
+- Added Library and Player screens
+- Added light/dark theme support
+- Added navigation and back handling
+- Added large playback controls and progress UI
+- Moved voice settings dialog with bounded voice list
+- No ViewModel, engine, service, storage, or extraction changes
+
+Gradle verification was blocked by denied network access downloading Gradle 8.2.1. Result recorded as [results/009-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/009-result.md).

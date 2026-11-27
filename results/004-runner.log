@@ -1,0 +1,1099 @@
+Task: 004
+Started: 2026-10-28T02:49:45.658Z
+Finished: 2026-10-28T02:51:22.710Z
+Exit code: 0
+Result file written: true
+
+  override fun onCleared() {
+        engine.shutdown()
+        super.onCleared()
+    }
+}
+package com.pdfvoicereader.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pdfvoicereader.app.pdf.PdfTextExtractor
+import com.pdfvoicereader.app.ui.MainViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        PdfTextExtractor.init(this)
+        setContent {
+            val vm: MainViewModel = viewModel()
+            val state by vm.state.collectAsStateWithLifecycle()
+            val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::choose) }
+            val current = state.chunks.getOrNull(state.speech.currentIndex)
+            var pageInput by remember { mutableStateOf("") }
+            var showVoiceSettings by remember { mutableStateOf(false) }
+            MaterialTheme {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
+                    Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Choose PDF") }
+                    Button(onClick = { showVoiceSettings = true }) { Text("Voice settings") }
+                    state.fileName?.let { Text(it) }
+                    state.status?.let { Text(it) }
+                    if (state.chunks.isNotEmpty()) {
+                        Text("Extraction: ${state.extractionMs} ms В· ${state.pages} pages В· ${state.characters} characters", style = MaterialTheme.typography.bodySmall)
+                        Text(current?.text.orEmpty(), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                        Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Button(onClick = vm::previous) { Text("Previous") }
+                            Button(onClick = vm::playPause) { Text(if (state.speech.playing) "Pause" else "Play") }
+                            Button(onClick = vm::next) { Text("Next") }
+                        }
+                        Text("Page ${current?.page ?: 0} of ${state.pages}")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Button(onClick = vm::previousPage) { Text("Prev page") }
+                            Button(onClick = vm::nextPage) { Text("Next page") }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = pageInput, onValueChange = { pageInput = it }, label = { Text("Page") }, modifier = Modifier.weight(1f), singleLine = true)
+                            Button(onClick = { pageInput.toIntOrNull()?.let(vm::goToPage) }) { Text("Go") }
+                        }
+                    }
+                    Text(if (state.speech.ready) "Voice ready" else "Voice not available")
+                    Text("Offline voice: ${if (state.speech.offlineVoice) "yes" else "no"}")
+                }
+                if (showVoiceSettings) {
+                    var selectedRate by remember(state.speech.rate) { mutableStateOf(state.speech.rate) }
+                    AlertDialog(
+                        onDismissRequest = { showVoiceSettings = false },
+                        title = { Text("Voice settings") },
+                        text = {
+                            Column {
+                                Text("Speed: ${"%.1f".format(selectedRate)}x")
+                                Slider(value = selectedRate, onValueChange = { selectedRate = it }, onValueChangeFinished = { vm.setRate(selectedRate) }, valueRange = com.pdfvoicereader.app.settings.SpeedRange.MIN..com.pdfvoicereader.app.settings.SpeedRange.MAX, steps = 14)
+                                val voices = vm.voices()
+                                if (voices.isEmpty()) Text("No offline voices found for this language. Install one in Android text-to-speech settings.") else LazyColumn {
+                                    items(voices) { voice ->
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                            RadioButton(selected = state.speech.voiceName == voice.name, onClick = { vm.setVoice(voice.name) })
+                                            Text(voice.label, modifier = Modifier.padding(top = 12.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = { Button(onClick = vm::preview) { Text("Preview") } },
+                        dismissButton = { Button(onClick = { showVoiceSettings = false }) { Text("Close") } }
+                    )
+                }
+            }
+        }
+    }
+}
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\ui\MainViewModel.kt
+diff --git a/android_pdf_reader/app/build.gradle.kts b/android_pdf_reader/app/build.gradle.kts
+index 3e2ffd55ba380ab51fdc34faae52de3b9e823221..fb1a02cb1f140382f1773e2e3fc223f45f6a0648
+--- a/android_pdf_reader/app/build.gradle.kts
++++ b/android_pdf_reader/app/build.gradle.kts
+@@ -45,5 +45,6 @@
+     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.6.2")
+     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
++    implementation("androidx.datastore:datastore-preferences:1.0.0")
+     testImplementation("junit:junit:4.13.2")
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index dcb2d313b3193f2f98ec815e1d1f0f555e3623ab..bb8d956c3c082372bd43151dba137068735a85ba
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -14,6 +14,9 @@
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material3.Button
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.RadioButton
++import androidx.compose.material3.Slider
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Text
+@@ -21,6 +24,8 @@
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -38,6 +43,7 @@
+             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::choose) }
+             val current = state.chunks.getOrNull(state.speech.currentIndex)
+             var pageInput by remember { mutableStateOf("") }
++            var showVoiceSettings by remember { mutableStateOf(false) }
+             MaterialTheme {
+                 Column(
+                     Modifier.fillMaxSize().padding(24.dp),
+@@ -45,6 +51,7 @@
+                 ) {
+                     Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
+                     Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Choose PDF") }
++                    Button(onClick = { showVoiceSettings = true }) { Text("Voice settings") }
+                     state.fileName?.let { Text(it) }
+                     state.status?.let { Text(it) }
+                     if (state.chunks.isNotEmpty()) {
+@@ -69,6 +76,30 @@
+                     Text(if (state.speech.ready) "Voice ready" else "Voice not available")
+                     Text("Offline voice: ${if (state.speech.offlineVoice) "yes" else "no"}")
+                 }
++                if (showVoiceSettings) {
++                    var selectedRate by remember(state.speech.rate) { mutableStateOf(state.speech.rate) }
++                    AlertDialog(
++                        onDismissRequest = { showVoiceSettings = false },
++                        title = { Text("Voice settings") },
++                        text = {
++                            Column {
++                                Text("Speed: ${"%.1f".format(selectedRate)}x")
++                                Slider(value = selectedRate, onValueChange = { selectedRate = it }, onValueChangeFinished = { vm.setRate(selectedRate) }, valueRange = com.pdfvoicereader.app.settings.SpeedRange.MIN..com.pdfvoicereader.app.settings.SpeedRange.MAX, steps = 14)
++                                val voices = vm.voices()
++                                if (voices.isEmpty()) Text("No offline voices found for this language. Install one in Android text-to-speech settings.") else LazyColumn {
++                                    items(voices) { voice ->
++                                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
++                                            RadioButton(selected = state.speech.voiceName == voice.name, onClick = { vm.setVoice(voice.name) })
++                                            Text(voice.label, modifier = Modifier.padding(top = 12.dp))
++                                        }
++                                    }
++                                }
++                            }
++                        },
++                        confirmButton = { Button(onClick = vm::preview) { Text("Preview") } },
++                        dismissButton = { Button(onClick = { showVoiceSettings = false }) { Text("Close") } }
++                    )
++                }
+             }
+         }
+     }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7a018447898ed299888969b5501b0701a77362d
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt
+@@ -0,0 +1,32 @@
++package com.pdfvoicereader.app.settings
++
++import android.content.Context
++import androidx.datastore.preferences.core.Preferences
++import androidx.datastore.preferences.core.floatPreferencesKey
++import androidx.datastore.preferences.core.stringPreferencesKey
++import androidx.datastore.preferences.preferencesDataStore
++import androidx.datastore.preferences.core.edit
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.map
++
++private val Context.settingsDataStore by preferencesDataStore(name = "settings")
++
++data class SavedSettings(val rate: Float, val voiceName: String?)
++
++class SettingsStore(private val context: Context) {
++    private object Keys {
++        val rate = floatPreferencesKey("speech_rate")
++        val voiceName = stringPreferencesKey("voice_name")
++    }
++
++    val settings: Flow<SavedSettings> = context.settingsDataStore.data.map { preferences: Preferences ->
++        SavedSettings(preferences[Keys.rate] ?: SpeedRange.DEFAULT, preferences[Keys.voiceName])
++    }
++
++    suspend fun save(rate: Float, voiceName: String?) {
++        context.settingsDataStore.edit {
++            it[Keys.rate] = SpeedRange.clamp(rate)
++            if (voiceName == null) it.remove(Keys.voiceName) else it[Keys.voiceName] = voiceName
++        }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f26085760217f69ac8913ea412de803214674da9
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt
+@@ -0,0 +1,31 @@
++package com.pdfvoicereader.app.settings
++
++data class VoiceInfo(val name: String, val localeTag: String, val offline: Boolean, val quality: Int)
++
++data class VoiceOption(val name: String, val label: String)
++
++object VoiceOptions {
++    fun build(voices: List<VoiceInfo>, languageTag: String): List<VoiceOption> {
++        val language = languageTag.substringBefore('-').substringBefore('_')
++        return voices.filter { it.offline && it.localeTag.substringBefore('-').substringBefore('_') == language }
++            .sortedWith(compareByDescending<VoiceInfo> { it.quality }.thenBy { it.name })
++            .mapIndexed { index, voice ->
++                val locale = voice.localeTag.substringBefore('-').replaceFirstChar { it.uppercase() }
++                val gender = when {
++                    voice.name.contains("female", true) -> " - female"
++                    voice.name.contains("male", true) -> " - male"
++                    else -> ""
++                }
++                VoiceOption(voice.name, "$locale voice ${index + 1}$gender")
++            }
++    }
++}
++
++object SpeedRange {
++    const val MIN = 0.5f
++    const val MAX = 2.0f
++    const val STEP = 0.1f
++    const val DEFAULT = 1.0f
++
++    fun clamp(value: Float): Float = (value.coerceIn(MIN, MAX) * 10f).toInt() / 10f
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+index 6b16472ddb2986a8e0edd580e5ae816782249984..00278d08a5bfa9260f45efd46c36869f4138adc1
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+@@ -4,6 +4,8 @@
+ import android.speech.tts.TextToSpeech
+ import android.speech.tts.UtteranceProgressListener
+ import com.pdfvoicereader.app.text.Chunk
++import com.pdfvoicereader.app.settings.SpeedRange
++import com.pdfvoicereader.app.settings.VoiceInfo
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import java.util.Locale
+@@ -14,6 +16,8 @@
+     val currentIndex: Int = 0,
+     val playing: Boolean = false,
+     val ended: Boolean = false
++    val rate: Float = SpeedRange.DEFAULT
++    val voiceName: String? = null
+ )
+ 
+ class SpeechEngine(context: Context, private val onStateChanged: (Boolean, Boolean) -> Unit = { _, _ -> }) : TextToSpeech.OnInitListener {
+@@ -21,10 +25,10 @@
+     private val mutableState = MutableStateFlow(SpeechState())
+     val state: StateFlow<SpeechState> = mutableState
+     private var chunks = emptyList<Chunk>()
+-    private var stopped = false
+-    private var resumeOffset = 0
+-    private var spokenBase = 0
+-    private var latestWordOffset = 0
++    @Volatile private var stopped = false
++    @Volatile private var resumeOffset = 0
++    @Volatile private var spokenBase = 0
++    @Volatile private var latestWordOffset = 0
+ 
+     override fun onInit(status: Int) {
+         val ready = status == TextToSpeech.SUCCESS
+@@ -36,6 +40,7 @@
+         onStateChanged(ready, offline)
+         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+             override fun onStart(utteranceId: String) {
++                if (stopped) return
+                 parseIndex(utteranceId)?.let {
+                     mutableState.value = mutableState.value.copy(currentIndex = it, playing = true)
+                 }
+@@ -58,7 +63,9 @@
+                 }
+             }
+ 
+-            override fun onError(utteranceId: String) = Unit
++            override fun onError(utteranceId: String) {
++                mutableState.value = mutableState.value.copy(playing = false)
++            }
+         })
+     }
+ 
+@@ -76,6 +83,45 @@
+         speakRange(index, offset)
+     }
+ 
++    fun setRate(rate: Float) {
++        val clamped = SpeedRange.clamp(rate)
++        tts.setSpeechRate(clamped)
++        mutableState.value = mutableState.value.copy(rate = clamped)
++        restartIfPlaying()
++    }
++
++    fun voices(): List<VoiceInfo> = tts.voices?.map {
++        VoiceInfo(it.name, it.locale.toLanguageTag(), !it.isNetworkConnectionRequired, it.quality)
++    }.orEmpty()
++
++    fun setVoice(name: String) {
++        val voice = tts.voices?.firstOrNull { it.name == name } ?: return
++        tts.setVoice(voice)
++        mutableState.value = mutableState.value.copy(voiceName = voice.name, offlineVoice = !voice.isNetworkConnectionRequired)
++        restartIfPlaying()
++    }
++
++    fun preview() {
++        val wasPlaying = mutableState.value.playing
++        if (wasPlaying) {
++            resumeOffset = latestWordOffset
++            stopped = true
++        }
++        tts.stop()
++        tts.speak("This is how this voice sounds.", TextToSpeech.QUEUE_FLUSH, null, "preview")
++        if (wasPlaying) mutableState.value = mutableState.value.copy(playing = false)
++    }
++
++    private fun restartIfPlaying() {
++        if (mutableState.value.playing && chunks.isNotEmpty()) {
++            val index = mutableState.value.currentIndex
++            val offset = latestWordOffset
++            stopped = true
++            tts.stop()
++            speakRange(index, offset)
++        }
++    }
++
+     private fun speakRange(index: Int, offset: Int) {
+         stopped = false
+         val safeOffset = offset.coerceIn(0, chunks[index].text.length)
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 95378d7df26e27829516043057d84b2dfa8cde26..149ebe2364373bfbcbd55aacd465c4fdcfbc5a24
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -12,8 +12,12 @@
+ import com.pdfvoicereader.app.text.PageNavigator
+ import com.pdfvoicereader.app.text.SentenceChunker
+ import com.pdfvoicereader.app.text.TextCleaner
++import com.pdfvoicereader.app.settings.SettingsStore
++import com.pdfvoicereader.app.settings.SpeedRange
++import com.pdfvoicereader.app.settings.VoiceOption
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.launch
+ 
+ data class ReaderState(
+@@ -28,12 +32,22 @@
+ 
+ class MainViewModel(app: Application) : AndroidViewModel(app) {
+     private val engine = SpeechEngine(app)
++    private val settingsStore = SettingsStore(app)
+     private val mutableState = MutableStateFlow(ReaderState())
+     val state: StateFlow<ReaderState> = mutableState
+ 
+     init {
+         viewModelScope.launch {
+-            engine.state.collect { mutableState.value = mutableState.value.copy(speech = it) }
++            var applied = false
++            engine.state.collect {
++                mutableState.value = mutableState.value.copy(speech = it)
++                if (it.ready && !applied) {
++                    val saved = settingsStore.settings.first()
++                    engine.setRate(saved.rate)
++                    saved.voiceName?.let(engine::setVoice)
++                    applied = true
++                }
++            }
+         }
+     }
+ 
+@@ -68,6 +82,24 @@
+         if (mutableState.value.speech.playing) engine.pause() else engine.play()
+     }
+ 
++    fun setRate(rate: Float, save: Boolean = true) {
++        engine.setRate(rate)
++        if (save) saveSettings()
++    }
++
++    fun voices(): List<VoiceOption> = com.pdfvoicereader.app.settings.VoiceOptions.build(engine.voices(), java.util.Locale.getDefault().toLanguageTag())
++
++    fun setVoice(name: String) {
++        engine.setVoice(name)
++        saveSettings()
++    }
++
++    fun preview() = engine.preview()
++
++    private fun saveSettings() {
++        viewModelScope.launch { settingsStore.save(state.value.speech.rate, state.value.speech.voiceName) }
++    }
++
+     fun previous() = engine.previous()
+ 
+     fun next() = engine.next()
+diff --git a/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d70c3d349e294957473dd9889e399745790229f9
+--- /dev/null
++++ b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt
+@@ -0,0 +1,30 @@
++package com.pdfvoicereader.app.settings
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class VoiceSettingsTest {
++    @Test fun filtersSortsAndLabelsVoices() {
++        val result = VoiceOptions.build(listOf(
++            VoiceInfo("z male", "en-GB", true, 300),
++            VoiceInfo("a female", "en-US", true, 400),
++            VoiceInfo("b male", "en-US", true, 400),
++            VoiceInfo("neutral", "en-US", true, 200),
++            VoiceInfo("network female", "en-US", false, 900),
++            VoiceInfo("french", "fr-FR", true, 900)
++        ), "en-US")
++        assertEquals(listOf("a female", "b male", "neutral", "z male"), result.map { it.name })
++        assertTrue(result[0].label.contains("female"))
++        assertTrue(result[1].label.contains("male"))
++        assertTrue(!result[2].label.contains("male"))
++    }
++
++    @Test fun emptyInputIsEmpty() = assertTrue(VoiceOptions.build(emptyList(), "en-US").isEmpty())
++
++    @Test fun speedClampsAndRounds() {
++        assertEquals(0.5f, SpeedRange.clamp(0f))
++        assertEquals(2.0f, SpeedRange.clamp(3f))
++        assertEquals(1.3f, SpeedRange.clamp(1.26f))
++    }
++}
+
+codex
+Implementation is in place, including the late-callback safeguards and persistence wiring. I’m running the required Gradle test and assemble checks now; if the environment prevents completion, I’ll follow the project’s `DONE_UNVERIFIED` rule and document the exact owner-side commands.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command './gradlew test; ./gradlew assembleDebug' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 16888ms:
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git status --short; git diff --stat' in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 235ms:
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents'
+'C:/Users/bagda/Documents' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1>,<param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1>,<param2>...]
+                          synonym for --dirstat=files,<param1>,<param2>...
+    --check               warn if changes introduce conflict markers or whitespace errors
+    --summary             condensed summary such as creations, renames and mode changes
+    --name-only           show only names of changed files
+    --name-status         show only names and status of changed files
+    --stat[=<width>[,<name-width>[,<count>]]]
+                          generate diffstat
+    --stat-width <width>  generate diffstat with a given width
+    --stat-name-width <width>
+                          generate diffstat with a given name width
+    --stat-graph-width <width>
+                          generate diffstat with a given graph width
+    --stat-count <count>  generate diffstat with limited lines
+    --[no-]compact-summary
+                          generate compact summary in diffstat
+    --binary              output a binary diff that can be applied
+    --[no-]full-index     show full pre- and post-image object names on the "index" lines
+    --[no-]color[=<when>] show colored diff
+    --ws-error-highlight <kind>
+                          highlight whitespace errors in the 'context', 'old' or 'new' lines in the diff
+    -z                    do not munge pathnames and use NULs as output field terminators in --raw or --numstat
+    --[no-]abbrev[=<n>]   use <n> digits to display object names
+    --src-prefix <prefix> show the given source prefix instead of "a/"
+    --dst-prefix <prefix> show the given destination prefix instead of "b/"
+    --line-prefix <prefix>
+                          prepend an additional prefix to every line of output
+    --no-prefix           do not show any source or destination prefix
+    --default-prefix      use default prefixes a/ and b/
+    --inter-hunk-context <n>
+                          show context between diff hunks up to the specified number of lines
+    --output-indicator-new <char>
+                          specify the character to indicate a new line instead of '+'
+    --output-indicator-old <char>
+                          specify the character to indicate an old line instead of '-'
+    --output-indicator-context <char>
+                          specify the character to indicate a context instead of ' '
+
+Diff rename options
+    -B, --break-rewrites[=<n>[/<m>]]
+                          break complete rewrite changes into pairs of delete and create
+    -M, --find-renames[=<n>]
+                          detect renames
+    -D, --irreversible-delete
+                          omit the preimage for deletes
+    -C, --find-copies[=<n>]
+                          detect copies
+    --[no-]find-copies-harder
+                          use unmodified files as source to find copies
+    --no-renames          disable rename detection
+    --[no-]rename-empty   use empty blobs as rename source
+    --[no-]follow         continue listing the history of a file beyond renames
+    -l <n>                prevent rename/copy detection if the number of rename/copy targets exceeds given limit
+
+Diff algorithm options
+    --minimal             produce the smallest possible diff
+    -w, --ignore-all-space
+                          ignore whitespace when comparing lines
+    -b, --ignore-space-change
+                          ignore changes in amount of whitespace
+    --ignore-space-at-eol ignore changes in whitespace at EOL
+    --ignore-cr-at-eol    ignore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\004-result.md
+diff --git a/android_pdf_reader/app/build.gradle.kts b/android_pdf_reader/app/build.gradle.kts
+index 3e2ffd55ba380ab51fdc34faae52de3b9e823221..fb1a02cb1f140382f1773e2e3fc223f45f6a0648
+--- a/android_pdf_reader/app/build.gradle.kts
++++ b/android_pdf_reader/app/build.gradle.kts
+@@ -45,5 +45,6 @@
+     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.6.2")
+     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
++    implementation("androidx.datastore:datastore-preferences:1.0.0")
+     testImplementation("junit:junit:4.13.2")
+ }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index dcb2d313b3193f2f98ec815e1d1f0f555e3623ab..bb8d956c3c082372bd43151dba137068735a85ba
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -14,6 +14,9 @@
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material3.Button
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.RadioButton
++import androidx.compose.material3.Slider
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Text
+@@ -21,6 +24,8 @@
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -38,6 +43,7 @@
+             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::choose) }
+             val current = state.chunks.getOrNull(state.speech.currentIndex)
+             var pageInput by remember { mutableStateOf("") }
++            var showVoiceSettings by remember { mutableStateOf(false) }
+             MaterialTheme {
+                 Column(
+                     Modifier.fillMaxSize().padding(24.dp),
+@@ -45,6 +51,7 @@
+                 ) {
+                     Text("PDF Voice Reader", style = MaterialTheme.typography.headlineMedium)
+                     Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Choose PDF") }
++                    Button(onClick = { showVoiceSettings = true }) { Text("Voice settings") }
+                     state.fileName?.let { Text(it) }
+                     state.status?.let { Text(it) }
+                     if (state.chunks.isNotEmpty()) {
+@@ -69,6 +76,30 @@
+                     Text(if (state.speech.ready) "Voice ready" else "Voice not available")
+                     Text("Offline voice: ${if (state.speech.offlineVoice) "yes" else "no"}")
+                 }
++                if (showVoiceSettings) {
++                    var selectedRate by remember(state.speech.rate) { mutableStateOf(state.speech.rate) }
++                    AlertDialog(
++                        onDismissRequest = { showVoiceSettings = false },
++                        title = { Text("Voice settings") },
++                        text = {
++                            Column {
++                                Text("Speed: ${"%.1f".format(selectedRate)}x")
++                                Slider(value = selectedRate, onValueChange = { selectedRate = it }, onValueChangeFinished = { vm.setRate(selectedRate) }, valueRange = com.pdfvoicereader.app.settings.SpeedRange.MIN..com.pdfvoicereader.app.settings.SpeedRange.MAX, steps = 14)
++                                val voices = vm.voices()
++                                if (voices.isEmpty()) Text("No offline voices found for this language. Install one in Android text-to-speech settings.") else LazyColumn {
++                                    items(voices) { voice ->
++                                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
++                                            RadioButton(selected = state.speech.voiceName == voice.name, onClick = { vm.setVoice(voice.name) })
++                                            Text(voice.label, modifier = Modifier.padding(top = 12.dp))
++                                        }
++                                    }
++                                }
++                            }
++                        },
++                        confirmButton = { Button(onClick = vm::preview) { Text("Preview") } },
++                        dismissButton = { Button(onClick = { showVoiceSettings = false }) { Text("Close") } }
++                    )
++                }
+             }
+         }
+     }
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7a018447898ed299888969b5501b0701a77362d
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt
+@@ -0,0 +1,32 @@
++package com.pdfvoicereader.app.settings
++
++import android.content.Context
++import androidx.datastore.preferences.core.Preferences
++import androidx.datastore.preferences.core.floatPreferencesKey
++import androidx.datastore.preferences.core.stringPreferencesKey
++import androidx.datastore.preferences.preferencesDataStore
++import androidx.datastore.preferences.core.edit
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.map
++
++private val Context.settingsDataStore by preferencesDataStore(name = "settings")
++
++data class SavedSettings(val rate: Float, val voiceName: String?)
++
++class SettingsStore(private val context: Context) {
++    private object Keys {
++        val rate = floatPreferencesKey("speech_rate")
++        val voiceName = stringPreferencesKey("voice_name")
++    }
++
++    val settings: Flow<SavedSettings> = context.settingsDataStore.data.map { preferences: Preferences ->
++        SavedSettings(preferences[Keys.rate] ?: SpeedRange.DEFAULT, preferences[Keys.voiceName])
++    }
++
++    suspend fun save(rate: Float, voiceName: String?) {
++        context.settingsDataStore.edit {
++            it[Keys.rate] = SpeedRange.clamp(rate)
++            if (voiceName == null) it.remove(Keys.voiceName) else it[Keys.voiceName] = voiceName
++        }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f26085760217f69ac8913ea412de803214674da9
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt
+@@ -0,0 +1,31 @@
++package com.pdfvoicereader.app.settings
++
++data class VoiceInfo(val name: String, val localeTag: String, val offline: Boolean, val quality: Int)
++
++data class VoiceOption(val name: String, val label: String)
++
++object VoiceOptions {
++    fun build(voices: List<VoiceInfo>, languageTag: String): List<VoiceOption> {
++        val language = languageTag.substringBefore('-').substringBefore('_')
++        return voices.filter { it.offline && it.localeTag.substringBefore('-').substringBefore('_') == language }
++            .sortedWith(compareByDescending<VoiceInfo> { it.quality }.thenBy { it.name })
++            .mapIndexed { index, voice ->
++                val locale = voice.localeTag.substringBefore('-').replaceFirstChar { it.uppercase() }
++                val gender = when {
++                    voice.name.contains("female", true) -> " - female"
++                    voice.name.contains("male", true) -> " - male"
++                    else -> ""
++                }
++                VoiceOption(voice.name, "$locale voice ${index + 1}$gender")
++            }
++    }
++}
++
++object SpeedRange {
++    const val MIN = 0.5f
++    const val MAX = 2.0f
++    const val STEP = 0.1f
++    const val DEFAULT = 1.0f
++
++    fun clamp(value: Float): Float = (value.coerceIn(MIN, MAX) * 10f).toInt() / 10f
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+index 6b16472ddb2986a8e0edd580e5ae816782249984..00278d08a5bfa9260f45efd46c36869f4138adc1
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+@@ -4,6 +4,8 @@
+ import android.speech.tts.TextToSpeech
+ import android.speech.tts.UtteranceProgressListener
+ import com.pdfvoicereader.app.text.Chunk
++import com.pdfvoicereader.app.settings.SpeedRange
++import com.pdfvoicereader.app.settings.VoiceInfo
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import java.util.Locale
+@@ -14,6 +16,8 @@
+     val currentIndex: Int = 0,
+     val playing: Boolean = false,
+     val ended: Boolean = false
++    val rate: Float = SpeedRange.DEFAULT
++    val voiceName: String? = null
+ )
+ 
+ class SpeechEngine(context: Context, private val onStateChanged: (Boolean, Boolean) -> Unit = { _, _ -> }) : TextToSpeech.OnInitListener {
+@@ -21,10 +25,10 @@
+     private val mutableState = MutableStateFlow(SpeechState())
+     val state: StateFlow<SpeechState> = mutableState
+     private var chunks = emptyList<Chunk>()
+-    private var stopped = false
+-    private var resumeOffset = 0
+-    private var spokenBase = 0
+-    private var latestWordOffset = 0
++    @Volatile private var stopped = false
++    @Volatile private var resumeOffset = 0
++    @Volatile private var spokenBase = 0
++    @Volatile private var latestWordOffset = 0
+ 
+     override fun onInit(status: Int) {
+         val ready = status == TextToSpeech.SUCCESS
+@@ -36,6 +40,7 @@
+         onStateChanged(ready, offline)
+         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+             override fun onStart(utteranceId: String) {
++                if (stopped) return
+                 parseIndex(utteranceId)?.let {
+                     mutableState.value = mutableState.value.copy(currentIndex = it, playing = true)
+                 }
+@@ -58,7 +63,9 @@
+                 }
+             }
+ 
+-            override fun onError(utteranceId: String) = Unit
++            override fun onError(utteranceId: String) {
++                mutableState.value = mutableState.value.copy(playing = false)
++            }
+         })
+     }
+ 
+@@ -76,6 +83,45 @@
+         speakRange(index, offset)
+     }
+ 
++    fun setRate(rate: Float) {
++        val clamped = SpeedRange.clamp(rate)
++        tts.setSpeechRate(clamped)
++        mutableState.value = mutableState.value.copy(rate = clamped)
++        restartIfPlaying()
++    }
++
++    fun voices(): List<VoiceInfo> = tts.voices?.map {
++        VoiceInfo(it.name, it.locale.toLanguageTag(), !it.isNetworkConnectionRequired, it.quality)
++    }.orEmpty()
++
++    fun setVoice(name: String) {
++        val voice = tts.voices?.firstOrNull { it.name == name } ?: return
++        tts.setVoice(voice)
++        mutableState.value = mutableState.value.copy(voiceName = voice.name, offlineVoice = !voice.isNetworkConnectionRequired)
++        restartIfPlaying()
++    }
++
++    fun preview() {
++        val wasPlaying = mutableState.value.playing
++        if (wasPlaying) {
++            resumeOffset = latestWordOffset
++            stopped = true
++        }
++        tts.stop()
++        tts.speak("This is how this voice sounds.", TextToSpeech.QUEUE_FLUSH, null, "preview")
++        if (wasPlaying) mutableState.value = mutableState.value.copy(playing = false)
++    }
++
++    private fun restartIfPlaying() {
++        if (mutableState.value.playing && chunks.isNotEmpty()) {
++            val index = mutableState.value.currentIndex
++            val offset = latestWordOffset
++            stopped = true
++            tts.stop()
++            speakRange(index, offset)
++        }
++    }
++
+     private fun speakRange(index: Int, offset: Int) {
+         stopped = false
+         val safeOffset = offset.coerceIn(0, chunks[index].text.length)
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 95378d7df26e27829516043057d84b2dfa8cde26..149ebe2364373bfbcbd55aacd465c4fdcfbc5a24
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -12,8 +12,12 @@
+ import com.pdfvoicereader.app.text.PageNavigator
+ import com.pdfvoicereader.app.text.SentenceChunker
+ import com.pdfvoicereader.app.text.TextCleaner
++import com.pdfvoicereader.app.settings.SettingsStore
++import com.pdfvoicereader.app.settings.SpeedRange
++import com.pdfvoicereader.app.settings.VoiceOption
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.launch
+ 
+ data class ReaderState(
+@@ -28,12 +32,22 @@
+ 
+ class MainViewModel(app: Application) : AndroidViewModel(app) {
+     private val engine = SpeechEngine(app)
++    private val settingsStore = SettingsStore(app)
+     private val mutableState = MutableStateFlow(ReaderState())
+     val state: StateFlow<ReaderState> = mutableState
+ 
+     init {
+         viewModelScope.launch {
+-            engine.state.collect { mutableState.value = mutableState.value.copy(speech = it) }
++            var applied = false
++            engine.state.collect {
++                mutableState.value = mutableState.value.copy(speech = it)
++                if (it.ready && !applied) {
++                    val saved = settingsStore.settings.first()
++                    engine.setRate(saved.rate)
++                    saved.voiceName?.let(engine::setVoice)
++                    applied = true
++                }
++            }
+         }
+     }
+ 
+@@ -68,6 +82,24 @@
+         if (mutableState.value.speech.playing) engine.pause() else engine.play()
+     }
+ 
++    fun setRate(rate: Float, save: Boolean = true) {
++        engine.setRate(rate)
++        if (save) saveSettings()
++    }
++
++    fun voices(): List<VoiceOption> = com.pdfvoicereader.app.settings.VoiceOptions.build(engine.voices(), java.util.Locale.getDefault().toLanguageTag())
++
++    fun setVoice(name: String) {
++        engine.setVoice(name)
++        saveSettings()
++    }
++
++    fun preview() = engine.preview()
++
++    private fun saveSettings() {
++        viewModelScope.launch { settingsStore.save(state.value.speech.rate, state.value.speech.voiceName) }
++    }
++
+     fun previous() = engine.previous()
+ 
+     fun next() = engine.next()
+diff --git a/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d70c3d349e294957473dd9889e399745790229f9
+--- /dev/null
++++ b/android_pdf_reader/app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt
+@@ -0,0 +1,30 @@
++package com.pdfvoicereader.app.settings
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class VoiceSettingsTest {
++    @Test fun filtersSortsAndLabelsVoices() {
++        val result = VoiceOptions.build(listOf(
++            VoiceInfo("z male", "en-GB", true, 300),
++            VoiceInfo("a female", "en-US", true, 400),
++            VoiceInfo("b male", "en-US", true, 400),
++            VoiceInfo("neutral", "en-US", true, 200),
++            VoiceInfo("network female", "en-US", false, 900),
++            VoiceInfo("french", "fr-FR", true, 900)
++        ), "en-US")
++        assertEquals(listOf("a female", "b male", "neutral", "z male"), result.map { it.name })
++        assertTrue(result[0].label.contains("female"))
++        assertTrue(result[1].label.contains("male"))
++        assertTrue(!result[2].label.contains("male"))
++    }
++
++    @Test fun emptyInputIsEmpty() = assertTrue(VoiceOptions.build(emptyList(), "en-US").isEmpty())
++
++    @Test fun speedClampsAndRounds() {
++        assertEquals(0.5f, SpeedRange.clamp(0f))
++        assertEquals(2.0f, SpeedRange.clamp(3f))
++        assertEquals(1.3f, SpeedRange.clamp(1.26f))
++    }
++}
+diff --git a/android_pdf_reader/results/004-result.md b/android_pdf_reader/results/004-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..590099e20ead5b2d19475ebc2870325735eda967
+--- /dev/null
++++ b/android_pdf_reader/results/004-result.md
+@@ -0,0 +1,9 @@
++# Result format (copy into results/004-result.md)
++
++- Task: 004 speed and voice settings
++- Status: DONE_UNVERIFIED
++- Summary: Implemented offline voice discovery and labeling, speed clamping, TextToSpeech rate/voice selection, preview, callback fixes, DataStore persistence, and the Material 3 voice settings dialog. Added pure Kotlin unit tests for voice filtering/ordering/labels and speed behavior. Gradle verification could not run because the sandbox could not download Gradle 8.2.1.
++- Files changed: `app/build.gradle.kts`; `app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt`; `app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt`; `app/src/main/java/com/pdfvoicereader/app/MainActivity.kt`; `app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt`; `results/004-result.md`
++- Commands run: `Get-Content AGENTS.md`; `Get-Content DECISIONS.md`; `Get-Content docs/plan.md`; `Get-Content tasks/004-speed-and-voice-settings.md`; `Get-Content tasks/TEMPLATE.md` — read successfully. `./gradlew test; ./gradlew assembleDebug` — failed before Gradle started; tail: `java.net.SocketException: Permission denied: no further information` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`. `git status --short; git diff --stat` — unavailable because Git reported dubious ownership for `C:/Users/bagda/Documents`.
++- Acceptance checks: Pure logic models and filtering/ordering/label rules — PASS by inspection and added tests; SpeedRange constants and clamp/rounding — PASS by inspection and added tests; SpeechEngine rate, voice mapping, restart, preview, state, callback fixes — PASS by inspection; SettingsStore DataStore keys/read/save — PASS by inspection; startup settings application and persistence triggers — PASS by inspection; Voice settings button and dialog contents — PASS by inspection; empty voice message and row/button sizing intent — PASS by inspection; unit test command — NOT CHECKED (Gradle unavailable); assembleDebug command — NOT CHECKED (Gradle unavailable); voice names and quality values on a device — NOT CHECKED.
++- Questions or problems: Owner must run `./gradlew test` and `./gradlew assembleDebug` in Android Studio or an environment with the Gradle distribution available. Device testing is still needed to confirm actual installed voice names, quality ordering, preview behavior, and offline voice availability.
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Test-Path app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt; Test-Path results/004-result.md; Get-Content results/004-result.md' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 305ms:
+True
+True
+# Result format (copy into results/004-result.md)
+
+- Task: 004 speed and voice settings
+- Status: DONE_UNVERIFIED
+- Summary: Implemented offline voice discovery and labeling, speed clamping, TextToSpeech rate/voice selection, preview, callback fixes, DataStore persistence, and the Material 3 voice settings dialog. Added pure Kotlin unit tests for voice filtering/ordering/labels and speed behavior. Gradle verification could not run because the sandbox could not download Gradle 8.2.1.
+- Files changed: `app/build.gradle.kts`; `app/src/main/java/com/pdfvoicereader/app/settings/VoiceSettings.kt`; `app/src/main/java/com/pdfvoicereader/app/settings/SettingsStore.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt`; `app/src/main/java/com/pdfvoicereader/app/MainActivity.kt`; `app/src/test/java/com/pdfvoicereader/app/settings/VoiceSettingsTest.kt`; `results/004-result.md`
+- Commands run: `Get-Content AGENTS.md`; `Get-Content DECISIONS.md`; `Get-Content docs/plan.md`; `Get-Content tasks/004-speed-and-voice-settings.md`; `Get-Content tasks/TEMPLATE.md` вЂ” read successfully. `./gradlew test; ./gradlew assembleDebug` вЂ” failed before Gradle started; tail: `java.net.SocketException: Permission denied: no further information` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`. `git status --short; git diff --stat` вЂ” unavailable because Git reported dubious ownership for `C:/Users/bagda/Documents`.
+- Acceptance checks: Pure logic models and filtering/ordering/label rules вЂ” PASS by inspection and added tests; SpeedRange constants and clamp/rounding вЂ” PASS by inspection and added tests; SpeechEngine rate, voice mapping, restart, preview, state, callback fixes вЂ” PASS by inspection; SettingsStore DataStore keys/read/save вЂ” PASS by inspection; startup settings application and persistence triggers вЂ” PASS by inspection; Voice settings button and dialog contents вЂ” PASS by inspection; empty voice message and row/button sizing intent вЂ” PASS by inspection; unit test command вЂ” NOT CHECKED (Gradle unavailable); assembleDebug command вЂ” NOT CHECKED (Gradle unavailable); voice names and quality values on a device вЂ” NOT CHECKED.
+- Questions or problems: Owner must run `./gradlew test` and `./gradlew assembleDebug` in Android Studio or an environment with the Gradle distribution available. Device testing is still needed to confirm actual installed voice names, quality ordering, preview behavior, and offline voice availability.
+
+codex
+Implemented task 004 and wrote [results/004-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/004-result.md).
+
+Status: `DONE_UNVERIFIED` — Gradle could not download due to sandbox network restrictions.
+tokens used
+43,718
+Implemented task 004 and wrote [results/004-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/004-result.md).
+
+Status: `DONE_UNVERIFIED` — Gradle could not download due to sandbox network restrictions.

@@ -1,0 +1,9 @@
+# Result format (copy into results/NNN-result.md)
+
+- Task: 006 Background playback, lock screen controls, audio focus
+- Status: DONE_UNVERIFIED
+- Summary: Added the process-wide speech engine holder, Media3 TTS player, foreground playback service, audio focus handling, wake lock handling, manifest permissions/service registration, and Android 13 notification permission request. Updated the ViewModel to share the engine with the service and start playback service before playback. Gradle verification could not run because the Gradle wrapper download was denied by the environment.
+- Files changed: `app/build.gradle.kts`; `app/src/main/AndroidManifest.xml`; `app/src/main/java/com/pdfvoicereader/app/MainActivity.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt`; `results/006-result.md`
+- Commands run: `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/006-background-playback.md; Get-Content tasks/TEMPLATE.md` — read required instructions and task; `Get-Content docs/plan.md` — read product plan; `.\gradlew.bat assembleDebug` — failed before build: `java.net.SocketException: Permission denied` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`.
+- Acceptance checks: 1. FAIL (not run on device); 2. FAIL (not run on device); 3. FAIL (not run on device); 4. FAIL (not run on device); 5. FAIL (not run on device); 6. FAIL (Gradle wrapper download denied before compilation).
+- Questions or problems: Owner must run `./gradlew assembleDebug` in Android Studio or an environment with the Gradle distribution available, then perform the five device checks. The implementation is therefore unverified here.

@@ -1,0 +1,1221 @@
+Task: 006
+Started: 2026-10-28T03:18:07.237Z
+Finished: 2026-10-28T03:19:47.432Z
+Exit code: 0
+Result file written: true
+
+ed="true"
++            android:foregroundServiceType="mediaPlayback">
++            <intent-filter>
++                <action android:name="androidx.media3.session.MediaSessionService" />
++            </intent-filter>
++        </service>
+     </application>
+ </manifest>
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index bb8d956c3c082372bd43151dba137068735a85ba..42350bf61ee1d15414029fcd3198878a7b324124
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -24,6 +24,9 @@
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
++import androidx.compose.runtime.LaunchedEffect
++import android.os.Build
++import android.Manifest
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.ui.Modifier
+@@ -44,6 +47,8 @@
+             val current = state.chunks.getOrNull(state.speech.currentIndex)
+             var pageInput by remember { mutableStateOf("") }
+             var showVoiceSettings by remember { mutableStateOf(false) }
++            var notificationRequested by remember { mutableStateOf(false) }
++            val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+             MaterialTheme {
+                 Column(
+                     Modifier.fillMaxSize().padding(24.dp),
+@@ -60,7 +65,13 @@
+                         Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}")
+                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                             Button(onClick = vm::previous) { Text("Previous") }
+-                            Button(onClick = vm::playPause) { Text(if (state.speech.playing) "Pause" else "Play") }
++                            Button(onClick = {
++                                if (Build.VERSION.SDK_INT >= 33 && !notificationRequested) {
++                                    notificationRequested = true
++                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
++                                }
++                                vm.playPause()
++                            }) { Text(if (state.speech.playing) "Pause" else "Play") }
+                             Button(onClick = vm::next) { Text("Next") }
+                         }
+                         Text("Page ${current?.page ?: 0} of ${state.pages}")
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0fd1e4d416cd70b78db3ad13aec1d3761cc64234
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt
+@@ -0,0 +1,37 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++import android.media.AudioAttributes
++import android.media.AudioFocusRequest
++import android.media.AudioManager
++
++class AudioFocusHelper(context: Context, private val onLoss: () -> Unit, private val onGain: () -> Unit) {
++    private val audioManager = context.getSystemService(AudioManager::class.java)
++    private var transientLoss = false
++    val wasTransientLoss: Boolean get() = transientLoss
++    private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
++        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
++        .setOnAudioFocusChangeListener { change ->
++            when (change) {
++                AudioManager.AUDIOFOCUS_LOSS -> {
++                    transientLoss = false
++                    onLoss()
++                }
++                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
++                    transientLoss = true
++                    onLoss()
++                }
++                AudioManager.AUDIOFOCUS_GAIN -> if (transientLoss) {
++                    transientLoss = false
++                    onGain()
++                }
++            }
++        }
++        .build()
++
++    fun request(): Boolean = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
++
++    fun abandon() {
++        audioManager.abandonAudioFocusRequest(request)
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..78ef2c3cada4d9e09a4b3eb0689212f2c0524822
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt
+@@ -0,0 +1,71 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++import android.content.Intent
++import android.os.PowerManager
++import androidx.core.content.ContextCompat
++import androidx.media3.session.MediaSession
++import androidx.media3.session.MediaSessionService
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.cancel
++
++class PlaybackService : MediaSessionService() {
++    private lateinit var engine: SpeechEngine
++    private lateinit var player: TtsPlayer
++    private lateinit var session: MediaSession
++    private lateinit var focus: AudioFocusHelper
++    private lateinit var wakeLock: PowerManager.WakeLock
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
++    private var stopJob: Job? = null
++    private var resumeAfterFocus = false
++
++    override fun onCreate() {
++        super.onCreate()
++        engine = ReaderHolder.engine(this)
++        player = TtsPlayer(mainLooper, engine) { ReaderHolder.title }
++        session = MediaSession.Builder(this, player).build()
++        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pdfvoicereader:playback")
++        focus = AudioFocusHelper(this, {
++            resumeAfterFocus = focus.wasTransientLoss
++            engine.pause()
++        }, { if (resumeAfterFocus) { resumeAfterFocus = false; engine.play() } })
++        scope.launch {
++            engine.state.collectLatest { state ->
++                player.refresh()
++                if (state.playing) {
++                    stopJob?.cancel()
++                    if (!wakeLock.isHeld) wakeLock.acquire(4 * 60 * 60 * 1000L)
++                    focus.request()
++                    resumeAfterFocus = false
++                } else {
++                    if (wakeLock.isHeld) wakeLock.release()
++                    focus.abandon()
++                    stopJob?.cancel()
++                    stopJob = launch { delay(10 * 60 * 1000L); stopSelf() }
++                }
++            }
++        }
++    }
++
++    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
++
++    override fun onDestroy() {
++        focus.abandon()
++        session.release()
++        if (wakeLock.isHeld) wakeLock.release()
++        scope.cancel()
++        super.onDestroy()
++    }
++
++    companion object {
++        fun start(context: Context) {
++            ContextCompat.startForegroundService(context, Intent(context, PlaybackService::class.java))
++        }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab7d573367d5cc218715b473b49eae0397f913f7
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+@@ -0,0 +1,21 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++
++object ReaderHolder {
++    @Volatile
++    var title: String = "PDF Voice Reader"
++
++    private var sharedEngine: SpeechEngine? = null
++
++    @Synchronized
++    fun engine(context: Context): SpeechEngine {
++        return sharedEngine ?: SpeechEngine(context.applicationContext).also { sharedEngine = it }
++    }
++
++    @Synchronized
++    fun shutdown() {
++        sharedEngine?.shutdown()
++        sharedEngine = null
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a859cbaaee4b731a500c709ecc8e9ab3807de0ee
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt
+@@ -0,0 +1,35 @@
++package com.pdfvoicereader.app.speech
++
++import android.os.Looper
++import androidx.media3.common.C
++import androidx.media3.common.MediaItem
++import androidx.media3.common.MediaMetadata
++import androidx.media3.common.Player
++import androidx.media3.common.SimpleBasePlayer
++import com.google.common.util.concurrent.Futures
++
++class TtsPlayer(looper: Looper, private val engine: SpeechEngine, private val title: () -> String) : SimpleBasePlayer(looper) {
++    override fun getState(): State {
++        val speech = engine.state.value
++        val commands = Player.Commands.Builder()
++            .add(Player.COMMAND_PLAY_PAUSE)
++            .add(Player.COMMAND_SEEK_TO_NEXT)
++            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
++            .add(Player.COMMAND_GET_METADATA)
++            .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
++            .build()
++        val item = MediaItemData(MediaItem.Builder().setMediaId("doc").setMediaMetadata(MediaMetadata.Builder().setTitle(title()).build()).build(), C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET, false, false)
++        return State.Builder().setAvailableCommands(commands).setPlayWhenReady(speech.playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).setPlaybackState(if (!speech.ready) Player.STATE_IDLE else if (speech.ended) Player.STATE_ENDED else Player.STATE_READY).setPlaylist(listOf(item)).build()
++    }
++
++    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = Futures.immediateVoidFuture().also { if (playWhenReady) engine.play() else engine.pause() }
++
++    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int) = Futures.immediateVoidFuture().also {
++        when (seekCommand) {
++            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> engine.next()
++            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> engine.previous()
++        }
++    }
++
++    fun refresh() = invalidateState()
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 7bdc58a6b40883af29808a63a74f0845948edbf6..7d3e8e8b542e6aa76d4addf9c31e591f8d891ffe
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -5,8 +5,9 @@
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+ import com.pdfvoicereader.app.pdf.PdfTextExtractor
+-import com.pdfvoicereader.app.speech.SpeechEngine
++import com.pdfvoicereader.app.speech.ReaderHolder
+ import com.pdfvoicereader.app.speech.SpeechState
++import com.pdfvoicereader.app.speech.PlaybackService
+ import com.pdfvoicereader.app.text.Chunk
+ import com.pdfvoicereader.app.text.PageNavigator
+ import com.pdfvoicereader.app.text.SentenceChunker
+@@ -31,7 +32,7 @@
+ )
+ 
+ class MainViewModel(app: Application) : AndroidViewModel(app) {
+-    private val engine = SpeechEngine(app)
++    private val engine = ReaderHolder.engine(app)
+     private val settingsStore = SettingsStore(app)
+     private val mutableState = MutableStateFlow(ReaderState())
+     val state: StateFlow<ReaderState> = mutableState
+@@ -57,6 +58,7 @@
+         extractionJob?.cancel()
+         val myGeneration = ++generation
+         extractionJob = viewModelScope.launch {
++            ReaderHolder.title = getFileName(uri)
+             val started = System.currentTimeMillis()
+             engine.load(emptyList())
+             engine.setLoading(true)
+@@ -97,7 +99,12 @@
+     }
+ 
+     fun playPause() {
+-        if (mutableState.value.speech.playing) engine.pause() else engine.play()
++        if (mutableState.value.speech.playing) {
++            engine.pause()
++        } else {
++            PlaybackService.start(getApplication())
++            engine.play()
++        }
+     }
+ 
+     fun setRate(rate: Float, save: Boolean = true) {
+@@ -137,7 +144,6 @@
+     }
+ 
+     override fun onCleared() {
+-        engine.shutdown()
+         super.onCleared()
+     }
+ }
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command ".\\gradlew.bat assembleDebug" in C:\Users\bagda\Documents\android_pdf_reader
+ exited 1 in 8530ms:
+Downloading https://services.gradle.org/distributions/gradle-8.2.1-bin.zip
+
+Exception in thread "main" java.net.SocketException: Permission denied: no further information
+	at java.base/sun.nio.ch.Net.pollConnect(Native Method)
+	at java.base/sun.nio.ch.Net.pollConnectNow(Net.java:672)
+	at java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:547)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:602)
+	at java.base/java.net.SocksSocketImpl.connect(SocksSocketImpl.java:327)
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	at java.base/sun.security.ssl.SSLSocketImpl.connect(SSLSocketImpl.java:304)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:178)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:533)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:638)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:266)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:380)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:193)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1242)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1128)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:179)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1665)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1589)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getInputStream(HttpsURLConnectionImpl.java:224)
+	at org.gradle.wrapper.Download.downloadInternal(Download.java:129)
+	at org.gradle.wrapper.Download.download(Download.java:109)
+	at org.gradle.wrapper.Install.forceFetch(Install.java:171)
+	at org.gradle.wrapper.Install.fetchDistribution(Install.java:104)
+	at org.gradle.wrapper.Install.access$400(Install.java:46)
+	at org.gradle.wrapper.Install$1.call(Install.java:81)
+	at org.gradle.wrapper.Install$1.call(Install.java:68)
+	at org.gradle.wrapper.ExclusiveFileAccessManager.access(ExclusiveFileAccessManager.java:69)
+	at org.gradle.wrapper.Install.createDist(Install.java:68)
+	at org.gradle.wrapper.WrapperExecutor.execute(WrapperExecutor.java:102)
+	at org.gradle.wrapper.GradleWrapperMain.main(GradleWrapperMain.java:66)
+
+codex
+The implementation is complete. The required Gradle verification could not start because the wrapper attempted to download Gradle and the environment denied network access; per the repository rules I will not retry it, and I’m recording the task as `DONE_UNVERIFIED` with the exact command and error. I’m making one small correctness adjustment to preserve transient-focus state through the gain callback, then I’ll write the result file.
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\app\src\main\java\com\pdfvoicereader\app\speech\AudioFocusHelper.kt
+diff --git a/android_pdf_reader/app/build.gradle.kts b/android_pdf_reader/app/build.gradle.kts
+index fb1a02cb1f140382f1773e2e3fc223f45f6a0648..3f542d844719167d6bf4bb8ac2de5ab85fc08f67
+--- a/android_pdf_reader/app/build.gradle.kts
++++ b/android_pdf_reader/app/build.gradle.kts
+@@ -46,5 +46,7 @@
+     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.6.2")
+     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
+     implementation("androidx.datastore:datastore-preferences:1.0.0")
++    implementation("androidx.media3:media3-session:1.2.1")
++    implementation("androidx.media3:media3-common:1.2.1")
+     testImplementation("junit:junit:4.13.2")
+ }
+diff --git a/android_pdf_reader/app/src/main/AndroidManifest.xml b/android_pdf_reader/app/src/main/AndroidManifest.xml
+index 559612a661a027c2b9b81d5a13f0c25a369a213e..1600376fe9f20ea075b0a9563a621230811bb3c3
+--- a/android_pdf_reader/app/src/main/AndroidManifest.xml
++++ b/android_pdf_reader/app/src/main/AndroidManifest.xml
+@@ -1,4 +1,8 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
++    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
++    <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <queries>
+         <intent>
+             <action android:name="android.intent.action.TTS_SERVICE" />
+@@ -15,5 +19,13 @@
+                 <category android:name="android.intent.category.LAUNCHER" />
+             </intent-filter>
+         </activity>
++        <service
++            android:name=".speech.PlaybackService"
++            android:exported="true"
++            android:foregroundServiceType="mediaPlayback">
++            <intent-filter>
++                <action android:name="androidx.media3.session.MediaSessionService" />
++            </intent-filter>
++        </service>
+     </application>
+ </manifest>
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index bb8d956c3c082372bd43151dba137068735a85ba..42350bf61ee1d15414029fcd3198878a7b324124
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -24,6 +24,9 @@
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
++import androidx.compose.runtime.LaunchedEffect
++import android.os.Build
++import android.Manifest
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.ui.Modifier
+@@ -44,6 +47,8 @@
+             val current = state.chunks.getOrNull(state.speech.currentIndex)
+             var pageInput by remember { mutableStateOf("") }
+             var showVoiceSettings by remember { mutableStateOf(false) }
++            var notificationRequested by remember { mutableStateOf(false) }
++            val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+             MaterialTheme {
+                 Column(
+                     Modifier.fillMaxSize().padding(24.dp),
+@@ -60,7 +65,13 @@
+                         Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}")
+                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                             Button(onClick = vm::previous) { Text("Previous") }
+-                            Button(onClick = vm::playPause) { Text(if (state.speech.playing) "Pause" else "Play") }
++                            Button(onClick = {
++                                if (Build.VERSION.SDK_INT >= 33 && !notificationRequested) {
++                                    notificationRequested = true
++                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
++                                }
++                                vm.playPause()
++                            }) { Text(if (state.speech.playing) "Pause" else "Play") }
+                             Button(onClick = vm::next) { Text("Next") }
+                         }
+                         Text("Page ${current?.page ?: 0} of ${state.pages}")
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b0db18fc9f9e2cfaf33b13d804101a0524e5b0e
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt
+@@ -0,0 +1,37 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++import android.media.AudioAttributes
++import android.media.AudioFocusRequest
++import android.media.AudioManager
++
++class AudioFocusHelper(context: Context, private val onLoss: () -> Unit, private val onGain: () -> Unit) {
++    private val audioManager = context.getSystemService(AudioManager::class.java)
++    private var transientLoss = false
++    val wasTransientLoss: Boolean get() = transientLoss
++    private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
++        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
++        .setOnAudioFocusChangeListener { change ->
++            when (change) {
++                AudioManager.AUDIOFOCUS_LOSS -> {
++                    transientLoss = false
++                    onLoss()
++                }
++                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
++                    transientLoss = true
++                    onLoss()
++                }
++                AudioManager.AUDIOFOCUS_GAIN -> if (transientLoss) {
++                    onGain()
++                    transientLoss = false
++                }
++            }
++        }
++        .build()
++
++    fun request(): Boolean = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
++
++    fun abandon() {
++        audioManager.abandonAudioFocusRequest(request)
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..78ef2c3cada4d9e09a4b3eb0689212f2c0524822
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt
+@@ -0,0 +1,71 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++import android.content.Intent
++import android.os.PowerManager
++import androidx.core.content.ContextCompat
++import androidx.media3.session.MediaSession
++import androidx.media3.session.MediaSessionService
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.cancel
++
++class PlaybackService : MediaSessionService() {
++    private lateinit var engine: SpeechEngine
++    private lateinit var player: TtsPlayer
++    private lateinit var session: MediaSession
++    private lateinit var focus: AudioFocusHelper
++    private lateinit var wakeLock: PowerManager.WakeLock
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
++    private var stopJob: Job? = null
++    private var resumeAfterFocus = false
++
++    override fun onCreate() {
++        super.onCreate()
++        engine = ReaderHolder.engine(this)
++        player = TtsPlayer(mainLooper, engine) { ReaderHolder.title }
++        session = MediaSession.Builder(this, player).build()
++        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pdfvoicereader:playback")
++        focus = AudioFocusHelper(this, {
++            resumeAfterFocus = focus.wasTransientLoss
++            engine.pause()
++        }, { if (resumeAfterFocus) { resumeAfterFocus = false; engine.play() } })
++        scope.launch {
++            engine.state.collectLatest { state ->
++                player.refresh()
++                if (state.playing) {
++                    stopJob?.cancel()
++                    if (!wakeLock.isHeld) wakeLock.acquire(4 * 60 * 60 * 1000L)
++                    focus.request()
++                    resumeAfterFocus = false
++                } else {
++                    if (wakeLock.isHeld) wakeLock.release()
++                    focus.abandon()
++                    stopJob?.cancel()
++                    stopJob = launch { delay(10 * 60 * 1000L); stopSelf() }
++                }
++            }
++        }
++    }
++
++    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
++
++    override fun onDestroy() {
++        focus.abandon()
++        session.release()
++        if (wakeLock.isHeld) wakeLock.release()
++        scope.cancel()
++        super.onDestroy()
++    }
++
++    companion object {
++        fun start(context: Context) {
++            ContextCompat.startForegroundService(context, Intent(context, PlaybackService::class.java))
++        }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab7d573367d5cc218715b473b49eae0397f913f7
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+@@ -0,0 +1,21 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++
++object ReaderHolder {
++    @Volatile
++    var title: String = "PDF Voice Reader"
++
++    private var sharedEngine: SpeechEngine? = null
++
++    @Synchronized
++    fun engine(context: Context): SpeechEngine {
++        return sharedEngine ?: SpeechEngine(context.applicationContext).also { sharedEngine = it }
++    }
++
++    @Synchronized
++    fun shutdown() {
++        sharedEngine?.shutdown()
++        sharedEngine = null
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a859cbaaee4b731a500c709ecc8e9ab3807de0ee
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt
+@@ -0,0 +1,35 @@
++package com.pdfvoicereader.app.speech
++
++import android.os.Looper
++import androidx.media3.common.C
++import androidx.media3.common.MediaItem
++import androidx.media3.common.MediaMetadata
++import androidx.media3.common.Player
++import androidx.media3.common.SimpleBasePlayer
++import com.google.common.util.concurrent.Futures
++
++class TtsPlayer(looper: Looper, private val engine: SpeechEngine, private val title: () -> String) : SimpleBasePlayer(looper) {
++    override fun getState(): State {
++        val speech = engine.state.value
++        val commands = Player.Commands.Builder()
++            .add(Player.COMMAND_PLAY_PAUSE)
++            .add(Player.COMMAND_SEEK_TO_NEXT)
++            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
++            .add(Player.COMMAND_GET_METADATA)
++            .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
++            .build()
++        val item = MediaItemData(MediaItem.Builder().setMediaId("doc").setMediaMetadata(MediaMetadata.Builder().setTitle(title()).build()).build(), C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET, false, false)
++        return State.Builder().setAvailableCommands(commands).setPlayWhenReady(speech.playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).setPlaybackState(if (!speech.ready) Player.STATE_IDLE else if (speech.ended) Player.STATE_ENDED else Player.STATE_READY).setPlaylist(listOf(item)).build()
++    }
++
++    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = Futures.immediateVoidFuture().also { if (playWhenReady) engine.play() else engine.pause() }
++
++    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int) = Futures.immediateVoidFuture().also {
++        when (seekCommand) {
++            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> engine.next()
++            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> engine.previous()
++        }
++    }
++
++    fun refresh() = invalidateState()
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 7bdc58a6b40883af29808a63a74f0845948edbf6..7d3e8e8b542e6aa76d4addf9c31e591f8d891ffe
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -5,8 +5,9 @@
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+ import com.pdfvoicereader.app.pdf.PdfTextExtractor
+-import com.pdfvoicereader.app.speech.SpeechEngine
++import com.pdfvoicereader.app.speech.ReaderHolder
+ import com.pdfvoicereader.app.speech.SpeechState
++import com.pdfvoicereader.app.speech.PlaybackService
+ import com.pdfvoicereader.app.text.Chunk
+ import com.pdfvoicereader.app.text.PageNavigator
+ import com.pdfvoicereader.app.text.SentenceChunker
+@@ -31,7 +32,7 @@
+ )
+ 
+ class MainViewModel(app: Application) : AndroidViewModel(app) {
+-    private val engine = SpeechEngine(app)
++    private val engine = ReaderHolder.engine(app)
+     private val settingsStore = SettingsStore(app)
+     private val mutableState = MutableStateFlow(ReaderState())
+     val state: StateFlow<ReaderState> = mutableState
+@@ -57,6 +58,7 @@
+         extractionJob?.cancel()
+         val myGeneration = ++generation
+         extractionJob = viewModelScope.launch {
++            ReaderHolder.title = getFileName(uri)
+             val started = System.currentTimeMillis()
+             engine.load(emptyList())
+             engine.setLoading(true)
+@@ -97,7 +99,12 @@
+     }
+ 
+     fun playPause() {
+-        if (mutableState.value.speech.playing) engine.pause() else engine.play()
++        if (mutableState.value.speech.playing) {
++            engine.pause()
++        } else {
++            PlaybackService.start(getApplication())
++            engine.play()
++        }
+     }
+ 
+     fun setRate(rate: Float, save: Boolean = true) {
+@@ -137,7 +144,6 @@
+     }
+ 
+     override fun onCleared() {
+-        engine.shutdown()
+         super.onCleared()
+     }
+ }
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --stat; git status --short; Get-Content app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt | Select-Object -First 120' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 476ms:
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1>,<param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1>,<param2>...]
+                          synonym for --dirstat=files,<param1>,<param2>...
+    --check               warn if changes introduce conflict markers or whitespace errors
+    --summary             condensed summary such as creations, renames and mode changes
+    --name-only           show only names of changed files
+    --name-status         show only names and status of changed files
+    --stat[=<width>[,<name-width>[,<count>]]]
+                          generate diffstat
+    --stat-width <width>  generate diffstat with a given width
+    --stat-name-width <width>
+                          generate diffstat with a given name width
+    --stat-graph-width <width>
+                          generate diffstat with a given graph width
+    --stat-count <count>  generate diffstat with limited lines
+    --[no-]compact-summary
+                          generate compact summary in diffstat
+    --binary              output a binary diff that can be applied
+    --[no-]full-index     show full pre- and post-image object names on the "index" lines
+    --[no-]color[=<when>] show colored diff
+    --ws-error-highlight <kind>
+                          highlight whitespace errors in the 'context', 'old' or 'new' lines in the diff
+    -z                    do not munge pathnames and use NULs as output field terminators in --raw or --numstat
+    --[no-]abbrev[=<n>]   use <n> digits to display object names
+    --src-prefix <prefix> show the given source prefix instead of "a/"
+    --dst-prefix <prefix> show the given destination prefix instead of "b/"
+    --line-prefix <prefix>
+                          prepend an additional prefix to every line of output
+    --no-prefix           do not show any source or destination prefix
+    --default-prefix      use default prefixes a/ and b/
+    --inter-hunk-context <n>
+                          show context between diff hunks up to the specified number of lines
+    --output-indicator-new <char>
+                          specify the character to indicate a new line instead of '+'
+    --output-indicator-old <char>
+                          specify the character to indicate an old line instead of '-'
+    --output-indicator-context <char>
+                          specify the character to indicate a context instead of ' '
+
+Diff rename options
+    -B, --break-rewrites[=<n>[/<m>]]
+                          break complete rewrite changes into pairs of delete and create
+    -M, --find-renames[=<n>]
+                          detect renames
+    -D, --irreversible-delete
+                          omit the preimage for deletes
+    -C, --find-copies[=<n>]
+                          detect copies
+    --[no-]find-copies-harder
+                          use unmodified files as source to find copies
+    --no-renames          disable rename detection
+    --[no-]rename-empty   use empty blobs as rename source
+    --[no-]follow         continue listing the history of a file beyond renames
+    -l <n>                prevent rename/copy detection if the number of rename/copy targets exceeds given limit
+
+Diff algorithm options
+    --minimal             produce the smallest possible diff
+    -w, --ignore-all-space
+                          ignore whitespace when comparing lines
+    -b, --ignore-space-change
+                          ignore changes in amount of whitespace
+    --ignore-space-at-eol ignore changes in whitespace at EOL
+    --ignore-cr-at-eol    ignore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents'
+'C:/Users/bagda/Documents' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents
+package com.pdfvoicereader.app.speech
+
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
+
+class PlaybackService : MediaSessionService() {
+    private lateinit var engine: SpeechEngine
+    private lateinit var player: TtsPlayer
+    private lateinit var session: MediaSession
+    private lateinit var focus: AudioFocusHelper
+    private lateinit var wakeLock: PowerManager.WakeLock
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var stopJob: Job? = null
+    private var resumeAfterFocus = false
+
+    override fun onCreate() {
+        super.onCreate()
+        engine = ReaderHolder.engine(this)
+        player = TtsPlayer(mainLooper, engine) { ReaderHolder.title }
+        session = MediaSession.Builder(this, player).build()
+        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pdfvoicereader:playback")
+        focus = AudioFocusHelper(this, {
+            resumeAfterFocus = focus.wasTransientLoss
+            engine.pause()
+        }, { if (resumeAfterFocus) { resumeAfterFocus = false; engine.play() } })
+        scope.launch {
+            engine.state.collectLatest { state ->
+                player.refresh()
+                if (state.playing) {
+                    stopJob?.cancel()
+                    if (!wakeLock.isHeld) wakeLock.acquire(4 * 60 * 60 * 1000L)
+                    focus.request()
+                    resumeAfterFocus = false
+                } else {
+                    if (wakeLock.isHeld) wakeLock.release()
+                    focus.abandon()
+                    stopJob?.cancel()
+                    stopJob = launch { delay(10 * 60 * 1000L); stopSelf() }
+                }
+            }
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        focus.abandon()
+        session.release()
+        if (wakeLock.isHeld) wakeLock.release()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, PlaybackService::class.java))
+        }
+    }
+}
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\006-result.md
+diff --git a/android_pdf_reader/app/build.gradle.kts b/android_pdf_reader/app/build.gradle.kts
+index fb1a02cb1f140382f1773e2e3fc223f45f6a0648..3f542d844719167d6bf4bb8ac2de5ab85fc08f67
+--- a/android_pdf_reader/app/build.gradle.kts
++++ b/android_pdf_reader/app/build.gradle.kts
+@@ -46,5 +46,7 @@
+     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.6.2")
+     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
+     implementation("androidx.datastore:datastore-preferences:1.0.0")
++    implementation("androidx.media3:media3-session:1.2.1")
++    implementation("androidx.media3:media3-common:1.2.1")
+     testImplementation("junit:junit:4.13.2")
+ }
+diff --git a/android_pdf_reader/app/src/main/AndroidManifest.xml b/android_pdf_reader/app/src/main/AndroidManifest.xml
+index 559612a661a027c2b9b81d5a13f0c25a369a213e..1600376fe9f20ea075b0a9563a621230811bb3c3
+--- a/android_pdf_reader/app/src/main/AndroidManifest.xml
++++ b/android_pdf_reader/app/src/main/AndroidManifest.xml
+@@ -1,4 +1,8 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
++    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
++    <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <queries>
+         <intent>
+             <action android:name="android.intent.action.TTS_SERVICE" />
+@@ -15,5 +19,13 @@
+                 <category android:name="android.intent.category.LAUNCHER" />
+             </intent-filter>
+         </activity>
++        <service
++            android:name=".speech.PlaybackService"
++            android:exported="true"
++            android:foregroundServiceType="mediaPlayback">
++            <intent-filter>
++                <action android:name="androidx.media3.session.MediaSessionService" />
++            </intent-filter>
++        </service>
+     </application>
+ </manifest>
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+index bb8d956c3c082372bd43151dba137068735a85ba..42350bf61ee1d15414029fcd3198878a7b324124
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+@@ -24,6 +24,9 @@
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
++import androidx.compose.runtime.LaunchedEffect
++import android.os.Build
++import android.Manifest
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.ui.Modifier
+@@ -44,6 +47,8 @@
+             val current = state.chunks.getOrNull(state.speech.currentIndex)
+             var pageInput by remember { mutableStateOf("") }
+             var showVoiceSettings by remember { mutableStateOf(false) }
++            var notificationRequested by remember { mutableStateOf(false) }
++            val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+             MaterialTheme {
+                 Column(
+                     Modifier.fillMaxSize().padding(24.dp),
+@@ -60,7 +65,13 @@
+                         Text("Sentence ${state.speech.currentIndex + 1} of ${state.chunks.size}")
+                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                             Button(onClick = vm::previous) { Text("Previous") }
+-                            Button(onClick = vm::playPause) { Text(if (state.speech.playing) "Pause" else "Play") }
++                            Button(onClick = {
++                                if (Build.VERSION.SDK_INT >= 33 && !notificationRequested) {
++                                    notificationRequested = true
++                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
++                                }
++                                vm.playPause()
++                            }) { Text(if (state.speech.playing) "Pause" else "Play") }
+                             Button(onClick = vm::next) { Text("Next") }
+                         }
+                         Text("Page ${current?.page ?: 0} of ${state.pages}")
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b0db18fc9f9e2cfaf33b13d804101a0524e5b0e
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt
+@@ -0,0 +1,37 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++import android.media.AudioAttributes
++import android.media.AudioFocusRequest
++import android.media.AudioManager
++
++class AudioFocusHelper(context: Context, private val onLoss: () -> Unit, private val onGain: () -> Unit) {
++    private val audioManager = context.getSystemService(AudioManager::class.java)
++    private var transientLoss = false
++    val wasTransientLoss: Boolean get() = transientLoss
++    private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
++        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
++        .setOnAudioFocusChangeListener { change ->
++            when (change) {
++                AudioManager.AUDIOFOCUS_LOSS -> {
++                    transientLoss = false
++                    onLoss()
++                }
++                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
++                    transientLoss = true
++                    onLoss()
++                }
++                AudioManager.AUDIOFOCUS_GAIN -> if (transientLoss) {
++                    onGain()
++                    transientLoss = false
++                }
++            }
++        }
++        .build()
++
++    fun request(): Boolean = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
++
++    fun abandon() {
++        audioManager.abandonAudioFocusRequest(request)
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..78ef2c3cada4d9e09a4b3eb0689212f2c0524822
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt
+@@ -0,0 +1,71 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++import android.content.Intent
++import android.os.PowerManager
++import androidx.core.content.ContextCompat
++import androidx.media3.session.MediaSession
++import androidx.media3.session.MediaSessionService
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.cancel
++
++class PlaybackService : MediaSessionService() {
++    private lateinit var engine: SpeechEngine
++    private lateinit var player: TtsPlayer
++    private lateinit var session: MediaSession
++    private lateinit var focus: AudioFocusHelper
++    private lateinit var wakeLock: PowerManager.WakeLock
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
++    private var stopJob: Job? = null
++    private var resumeAfterFocus = false
++
++    override fun onCreate() {
++        super.onCreate()
++        engine = ReaderHolder.engine(this)
++        player = TtsPlayer(mainLooper, engine) { ReaderHolder.title }
++        session = MediaSession.Builder(this, player).build()
++        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pdfvoicereader:playback")
++        focus = AudioFocusHelper(this, {
++            resumeAfterFocus = focus.wasTransientLoss
++            engine.pause()
++        }, { if (resumeAfterFocus) { resumeAfterFocus = false; engine.play() } })
++        scope.launch {
++            engine.state.collectLatest { state ->
++                player.refresh()
++                if (state.playing) {
++                    stopJob?.cancel()
++                    if (!wakeLock.isHeld) wakeLock.acquire(4 * 60 * 60 * 1000L)
++                    focus.request()
++                    resumeAfterFocus = false
++                } else {
++                    if (wakeLock.isHeld) wakeLock.release()
++                    focus.abandon()
++                    stopJob?.cancel()
++                    stopJob = launch { delay(10 * 60 * 1000L); stopSelf() }
++                }
++            }
++        }
++    }
++
++    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
++
++    override fun onDestroy() {
++        focus.abandon()
++        session.release()
++        if (wakeLock.isHeld) wakeLock.release()
++        scope.cancel()
++        super.onDestroy()
++    }
++
++    companion object {
++        fun start(context: Context) {
++            ContextCompat.startForegroundService(context, Intent(context, PlaybackService::class.java))
++        }
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab7d573367d5cc218715b473b49eae0397f913f7
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt
+@@ -0,0 +1,21 @@
++package com.pdfvoicereader.app.speech
++
++import android.content.Context
++
++object ReaderHolder {
++    @Volatile
++    var title: String = "PDF Voice Reader"
++
++    private var sharedEngine: SpeechEngine? = null
++
++    @Synchronized
++    fun engine(context: Context): SpeechEngine {
++        return sharedEngine ?: SpeechEngine(context.applicationContext).also { sharedEngine = it }
++    }
++
++    @Synchronized
++    fun shutdown() {
++        sharedEngine?.shutdown()
++        sharedEngine = null
++    }
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a859cbaaee4b731a500c709ecc8e9ab3807de0ee
+--- /dev/null
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt
+@@ -0,0 +1,35 @@
++package com.pdfvoicereader.app.speech
++
++import android.os.Looper
++import androidx.media3.common.C
++import androidx.media3.common.MediaItem
++import androidx.media3.common.MediaMetadata
++import androidx.media3.common.Player
++import androidx.media3.common.SimpleBasePlayer
++import com.google.common.util.concurrent.Futures
++
++class TtsPlayer(looper: Looper, private val engine: SpeechEngine, private val title: () -> String) : SimpleBasePlayer(looper) {
++    override fun getState(): State {
++        val speech = engine.state.value
++        val commands = Player.Commands.Builder()
++            .add(Player.COMMAND_PLAY_PAUSE)
++            .add(Player.COMMAND_SEEK_TO_NEXT)
++            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
++            .add(Player.COMMAND_GET_METADATA)
++            .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
++            .build()
++        val item = MediaItemData(MediaItem.Builder().setMediaId("doc").setMediaMetadata(MediaMetadata.Builder().setTitle(title()).build()).build(), C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET, false, false)
++        return State.Builder().setAvailableCommands(commands).setPlayWhenReady(speech.playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).setPlaybackState(if (!speech.ready) Player.STATE_IDLE else if (speech.ended) Player.STATE_ENDED else Player.STATE_READY).setPlaylist(listOf(item)).build()
++    }
++
++    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = Futures.immediateVoidFuture().also { if (playWhenReady) engine.play() else engine.pause() }
++
++    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int) = Futures.immediateVoidFuture().also {
++        when (seekCommand) {
++            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> engine.next()
++            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> engine.previous()
++        }
++    }
++
++    fun refresh() = invalidateState()
++}
+diff --git a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+index 7bdc58a6b40883af29808a63a74f0845948edbf6..7d3e8e8b542e6aa76d4addf9c31e591f8d891ffe
+--- a/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
++++ b/android_pdf_reader/app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+@@ -5,8 +5,9 @@
+ import androidx.lifecycle.AndroidViewModel
+ import androidx.lifecycle.viewModelScope
+ import com.pdfvoicereader.app.pdf.PdfTextExtractor
+-import com.pdfvoicereader.app.speech.SpeechEngine
++import com.pdfvoicereader.app.speech.ReaderHolder
+ import com.pdfvoicereader.app.speech.SpeechState
++import com.pdfvoicereader.app.speech.PlaybackService
+ import com.pdfvoicereader.app.text.Chunk
+ import com.pdfvoicereader.app.text.PageNavigator
+ import com.pdfvoicereader.app.text.SentenceChunker
+@@ -31,7 +32,7 @@
+ )
+ 
+ class MainViewModel(app: Application) : AndroidViewModel(app) {
+-    private val engine = SpeechEngine(app)
++    private val engine = ReaderHolder.engine(app)
+     private val settingsStore = SettingsStore(app)
+     private val mutableState = MutableStateFlow(ReaderState())
+     val state: StateFlow<ReaderState> = mutableState
+@@ -57,6 +58,7 @@
+         extractionJob?.cancel()
+         val myGeneration = ++generation
+         extractionJob = viewModelScope.launch {
++            ReaderHolder.title = getFileName(uri)
+             val started = System.currentTimeMillis()
+             engine.load(emptyList())
+             engine.setLoading(true)
+@@ -97,7 +99,12 @@
+     }
+ 
+     fun playPause() {
+-        if (mutableState.value.speech.playing) engine.pause() else engine.play()
++        if (mutableState.value.speech.playing) {
++            engine.pause()
++        } else {
++            PlaybackService.start(getApplication())
++            engine.play()
++        }
+     }
+ 
+     fun setRate(rate: Float, save: Boolean = true) {
+@@ -137,7 +144,6 @@
+     }
+ 
+     override fun onCleared() {
+-        engine.shutdown()
+         super.onCleared()
+     }
+ }
+diff --git a/android_pdf_reader/results/006-result.md b/android_pdf_reader/results/006-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..fcef69f13f61552f59a61f0f4fef89a076bdea22
+--- /dev/null
++++ b/android_pdf_reader/results/006-result.md
+@@ -0,0 +1,9 @@
++# Result format (copy into results/NNN-result.md)
++
++- Task: 006 Background playback, lock screen controls, audio focus
++- Status: DONE_UNVERIFIED
++- Summary: Added the process-wide speech engine holder, Media3 TTS player, foreground playback service, audio focus handling, wake lock handling, manifest permissions/service registration, and Android 13 notification permission request. Updated the ViewModel to share the engine with the service and start playback service before playback. Gradle verification could not run because the Gradle wrapper download was denied by the environment.
++- Files changed: `app/build.gradle.kts`; `app/src/main/AndroidManifest.xml`; `app/src/main/java/com/pdfvoicereader/app/MainActivity.kt`; `app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/ReaderHolder.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/AudioFocusHelper.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/TtsPlayer.kt`; `app/src/main/java/com/pdfvoicereader/app/speech/PlaybackService.kt`; `results/006-result.md`
++- Commands run: `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/006-background-playback.md; Get-Content tasks/TEMPLATE.md` — read required instructions and task; `Get-Content docs/plan.md` — read product plan; `.\gradlew.bat assembleDebug` — failed before build: `java.net.SocketException: Permission denied` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`.
++- Acceptance checks: 1. FAIL (not run on device); 2. FAIL (not run on device); 3. FAIL (not run on device); 4. FAIL (not run on device); 5. FAIL (not run on device); 6. FAIL (Gradle wrapper download denied before compilation).
++- Questions or problems: Owner must run `./gradlew assembleDebug` in Android Studio or an environment with the Gradle distribution available, then perform the five device checks. The implementation is therefore unverified here.
+
+codex
+Implemented task 006 and documented the result.
+
+Status: `DONE_UNVERIFIED` — Gradle could not download its distribution due to environment network permissions.
+
+Result: [results/006-result.md](C:\Users\bagda\Documents\android_pdf_reader\results\006-result.md)
+tokens used
+44,045
+Implemented task 006 and documented the result.
+
+Status: `DONE_UNVERIFIED` — Gradle could not download its distribution due to environment network permissions.
+
+Result: [results/006-result.md](C:\Users\bagda\Documents\android_pdf_reader\results\006-result.md)

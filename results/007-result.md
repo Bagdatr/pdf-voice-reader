@@ -1,0 +1,26 @@
+# Result format (copy into results/NNN-result.md)
+
+- Task: 007 library and saved position
+- Status: DONE_UNVERIFIED
+- Summary: Added JSON-backed recent-file storage, saved sentence/character positions, restore handling, and recent-files UI. Added the requested JVM tests and JSON test dependency. Gradle verification could not run because the wrapper distribution download was blocked by the environment network policy.
+- Files changed:
+  - app/build.gradle.kts
+  - app/src/main/java/com/pdfvoicereader/app/library/LibraryEntry.kt
+  - app/src/main/java/com/pdfvoicereader/app/library/LibraryStore.kt
+  - app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+  - app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+  - app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+  - app/src/test/java/com/pdfvoicereader/app/library/LibraryTest.kt
+- Commands run:
+  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/007-library-and-saved-position.md; Get-Content tasks/TEMPLATE.md` — read the requested instructions and task.
+  - `Get-Content docs/plan.md` — read the product plan required by AGENTS.md.
+  - `.\gradlew.bat test` — failed before Gradle started: `java.net.SocketException: Permission denied` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`.
+  - `git diff --check` — could not run because Git rejected the repository as dubious ownership.
+- Acceptance checks:
+  - FAIL — phone test: not run in this environment.
+  - FAIL — recent file appears after app restart: not verified on phone.
+  - FAIL — tapping a recent file restores sentence/page and Play continues: not verified on phone.
+  - FAIL — Choose PDF resumes the saved position: not verified on phone.
+  - FAIL — missing file shows `Could not open this PDF` without crashing: not verified on phone.
+  - FAIL — `./gradlew test` and `./gradlew assembleDebug`: Gradle wrapper could not download its distribution in this environment.
+- Questions or problems: Owner must run `./gradlew test` and `./gradlew assembleDebug` in Android Studio or an environment with the Gradle distribution available, then perform the listed phone acceptance checks.

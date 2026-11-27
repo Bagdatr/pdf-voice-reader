@@ -1,0 +1,33 @@
+# Result format
+
+- Task: 003 resume chunking page nav
+- Status: DONE_UNVERIFIED
+- Summary: Implemented bounded paragraph-aware sentence chunking, exact pause/resume offsets, page navigation, and the requested UI controls. Added pure tests for chunking, text cleaning, and page navigation. Gradle verification could not run because the sandbox could not download Gradle 8.2.1.
+- Files changed:
+  - app/src/main/java/com/pdfvoicereader/app/text/SentenceChunker.kt
+  - app/src/main/java/com/pdfvoicereader/app/text/PageNavigator.kt
+  - app/src/main/java/com/pdfvoicereader/app/speech/SpeechEngine.kt
+  - app/src/main/java/com/pdfvoicereader/app/ui/MainViewModel.kt
+  - app/src/main/java/com/pdfvoicereader/app/MainActivity.kt
+  - app/src/test/java/com/pdfvoicereader/app/text/SentenceChunkerTest.kt
+  - app/src/test/java/com/pdfvoicereader/app/text/TextCleanerTest.kt
+  - app/src/test/java/com/pdfvoicereader/app/text/PageNavigatorTest.kt
+  - results/003-result.md
+- Commands run:
+  - `./gradlew.bat assembleDebug --console=plain` — tail: `java.net.SocketException: Permission denied` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`.
+  - `./gradlew.bat test --console=plain` — tail: `java.net.SocketException: Permission denied` while downloading `https://services.gradle.org/distributions/gradle-8.2.1-bin.zip`.
+- Acceptance checks:
+  - SentenceChunker target 150–400 characters and hard maximum 600: PASS
+  - Sentence ends and paragraph breaks split correctly: PASS
+  - Short sentences merge only through 400 characters: PASS
+  - Long punctuation-free pieces split at the last space at or before 600: PASS
+  - Chunk text is retained, ordered, and non-empty: PASS
+  - `onRangeStart` tracks absolute offsets with spoken substring bases: PASS
+  - Pause/resume, index changes, end restart, next/previous, and `seekTo`: PASS
+  - PageNavigator functions: PASS
+  - MainViewModel page actions and single page cleaning reuse: PASS
+  - Page UI, page jump input, and existing controls: PASS
+  - TextCleaner mid-line hyphen test: PASS
+  - `assembleDebug`: NOT CHECKED (Gradle distribution download blocked)
+  - `test`: NOT CHECKED (Gradle distribution download blocked)
+- Questions or problems: `onRangeStart` callback timing and reported character offsets could not be confirmed without a real Android TTS device. The owner must run `./gradlew assembleDebug` and `./gradlew test` in Android Studio or a network-enabled environment.

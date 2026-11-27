@@ -1,0 +1,49 @@
+name: PDFVoiceReader
+options:
+  bundleIdPrefix: com.pdfvoicereader
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  PDFVoiceReader:
+    type: application
+    platform: iOS
+    sources:
+      - PDFVoiceReader
+    info:
+      path: PDFVoiceReader/Info.plist
+      properties:
+        CFBundleDisplayName: PDF Voice Reader
+        UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pdfvoicereader.app
+  PDFVoiceReaderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - PDFVoiceReaderTests
+    dependencies:
+      - target: PDFVoiceReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pdfvoicereader.app.tests
+schemes:
+  PDFVoiceReader:
+    build:
+      targets:
+        PDFVoiceReader: all
+        PDFVoiceReaderTests: [test]
+    test:
+      targets:
+        - PDFVoiceReaderTests

@@ -1,0 +1,1292 @@
+Task: 101
+Started: 2026-11-09T21:35:07.966Z
+Finished: 2026-11-09T21:37:50.065Z
+Exit code: 0
+Result file written: true
+
+): Int {
+        if (chunks.isEmpty()) return 0
+        val index = currentIndex.coerceIn(chunks.indices)
+        return chunks.indexOfFirst { it.page > chunks[index].page }.takeIf { it >= 0 } ?: chunks.lastIndex
+    }
+
+    fun previousPageStart(chunks: List<Chunk>, currentIndex: Int): Int {
+        if (chunks.isEmpty()) return 0
+        val index = currentIndex.coerceIn(chunks.indices)
+        val page = chunks[index].page
+        val firstCurrent = chunks.indexOfFirst { it.page == page }
+        if (firstCurrent <= 0) return 0
+        val previousPage = chunks[firstCurrent - 1].page
+        return chunks.indexOfFirst { it.page == previousPage }
+    }
+}
+package com.pdfvoicereader.app.text
+
+data class Chunk(val page: Int, val indexInDocument: Int, val text: String)
+
+--- Kotlin tests ---
+--- PageNavigatorTest.kt ---
+package com.pdfvoicereader.app.text
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PageNavigatorTest {
+    private val chunks = listOf(
+        Chunk(1, 0, "a"),
+        Chunk(1, 1, "b"),
+        Chunk(3, 2, "c"),
+        Chunk(3, 3, "d"),
+        Chunk(5, 4, "e")
+    )
+
+    @Test fun nextAndPreviousPage() {
+        assertEquals(2, PageNavigator.nextPageStart(chunks, 0))
+        assertEquals(0, PageNavigator.previousPageStart(chunks, 2))
+        assertEquals(4, PageNavigator.nextPageStart(chunks, 4))
+    }
+
+    @Test fun firstOfPageAndJumpPastEnd() {
+        assertEquals(2, PageNavigator.firstIndexOfPage(chunks, 2))
+        assertEquals(4, PageNavigator.firstIndexOfPage(chunks, 99))
+    }
+
+    @Test fun pageWithNoChunksIsSkipped() {
+        assertEquals(4, PageNavigator.firstIndexOfPage(chunks, 4))
+    }
+}
+--- SentenceChunkerTest.kt ---
+package com.pdfvoicereader.app.text
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SentenceChunkerTest {
+    @Test fun emptyIsEmpty() = assertTrue(SentenceChunker.chunk("", 1).isEmpty())
+
+    @Test fun longTextHasHardLimitAndNoLoss() {
+        val text = "word ".repeat(600).trim()
+        val chunks = SentenceChunker.chunk(text, 1)
+        assertTrue(chunks.all { it.text.length <= 600 })
+        assertEquals(text, chunks.joinToString(" "))
+    }
+
+    @Test fun mergesShortSentencesWithoutExceedingLimit() {
+        val chunks = SentenceChunker.chunk("One. Two. Three.", 1)
+        assertEquals(1, chunks.size)
+        assertTrue(chunks.first().text.length <= 400)
+    }
+
+    @Test fun paragraphBreakIsNotMerged() {
+        val chunks = SentenceChunker.chunk("One.\n\nTwo.", 1)
+        assertEquals(2, chunks.size)
+    }
+
+    @Test fun mixedLongAndShortPiecesKeepOrder() {
+        val text = "A short sentence. " + "long ".repeat(150) + " End."
+        val chunks = SentenceChunker.chunk(text, 1)
+        assertTrue(chunks.all { it.text.length <= 600 })
+        assertTrue(chunks.joinToString(" ").startsWith("A short sentence."))
+        assertTrue(chunks.joinToString(" ").endsWith("End."))
+    }
+}
+--- TextCleanerTest.kt ---
+package com.pdfvoicereader.app.text
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TextCleanerTest {
+    @Test fun cleansLinesAndHyphens() { assertEquals("information well-known words", TextCleaner.clean("infor-\nmation\n12\nwell-known  words")) }
+    @Test fun keepsParagraphs() { assertEquals("one two\n\nthree", TextCleaner.clean("one\ntwo\n\nthree")) }
+    @Test fun keepsMidLineHyphen() { assertEquals("well-known", TextCleaner.clean("well-known")) }
+}
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-ChildItem -Recurse ios | Select-Object FullName,Length; Write-Output "--- project.yml ---"; Get-Content ios/project.yml; Write-Output "--- workflow ---"; Get-Content .github/workflows/ios.yml' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 443ms:
+
+FullName                                                    Length
+--------                                                    ------
+C:\Users\bagda\Documents\android_pdf_reader\ios\project.yml   1183
+--- project.yml ---
+name: PDFVoiceReader
+options:
+  bundleIdPrefix: com.pdfvoicereader
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  PDFVoiceReader:
+    type: application
+    platform: iOS
+    sources:
+      - PDFVoiceReader
+    info:
+      path: PDFVoiceReader/Info.plist
+      properties:
+        CFBundleDisplayName: PDF Voice Reader
+        UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pdfvoicereader.app
+  PDFVoiceReaderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - PDFVoiceReaderTests
+    dependencies:
+      - target: PDFVoiceReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pdfvoicereader.app.tests
+schemes:
+  PDFVoiceReader:
+    build:
+      targets:
+        PDFVoiceReader: all
+        PDFVoiceReaderTests: [test]
+    test:
+      targets:
+        - PDFVoiceReaderTests
+--- workflow ---
+name: iOS build and test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build and test
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild test -project PDFVoiceReader.xcodeproj -scheme PDFVoiceReader -destination 'platform=iOS Simulator,name=iPhone 15' CODE_SIGNING_ALLOWED=NO 2>&1 | tee ../ios-build.log
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:|failed|FAILED" ios-build.log | head -60 || true
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: ios-build.log
+
+
+
+codex
+The Kotlin source and tests are clear, and the existing iOS scaffold files are present as described. I’m now porting the text behavior with UTF-16-based length handling and creating the three equivalent XCTest suites; I will not modify Android code or the architect-owned project/workflow files.
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PageNavigatorTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\SentenceChunkerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\TextCleanerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\ContentView.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\PDFVoiceReaderApp.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\Chunk.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\PageNavigator.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\SentenceChunker.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\TextCleaner.swift
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..53c483627d2459f76b1132bd96a0bb8750fa1b7a
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift
+@@ -0,0 +1,27 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class PageNavigatorTests: XCTestCase {
++    private let chunks = [
++        Chunk(page: 1, indexInDocument: 0, text: "a"),
++        Chunk(page: 1, indexInDocument: 1, text: "b"),
++        Chunk(page: 3, indexInDocument: 2, text: "c"),
++        Chunk(page: 3, indexInDocument: 3, text: "d"),
++        Chunk(page: 5, indexInDocument: 4, text: "e")
++    ]
++
++    func testNextAndPreviousPage() {
++        XCTAssertEqual(PageNavigator.nextPageStart(chunks, currentIndex: 0), 2)
++        XCTAssertEqual(PageNavigator.previousPageStart(chunks, currentIndex: 2), 0)
++        XCTAssertEqual(PageNavigator.nextPageStart(chunks, currentIndex: 4), 4)
++    }
++
++    func testFirstOfPageAndJumpPastEnd() {
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 2), 2)
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 99), 4)
++    }
++
++    func testPageWithNoChunksIsSkipped() {
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 4), 4)
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..da7a4cdad690555fc9f424f60b3acbceb0b15099
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift
+@@ -0,0 +1,33 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SentenceChunkerTests: XCTestCase {
++    func testEmptyIsEmpty() {
++        XCTAssertTrue(SentenceChunker.chunk("", page: 1).isEmpty)
++    }
++
++    func testLongTextHasHardLimitAndNoLoss() {
++        let text = String(repeating: "word ", count: 600).trimmingCharacters(in: .whitespacesAndNewlines)
++        let chunks = SentenceChunker.chunk(text, page: 1)
++        XCTAssertTrue(chunks.allSatisfy { ($0.text as NSString).length <= 600 })
++        XCTAssertEqual(chunks.map(\.text).joined(separator: " "), text)
++    }
++
++    func testMergesShortSentencesWithoutExceedingLimit() {
++        let chunks = SentenceChunker.chunk("One. Two. Three.", page: 1)
++        XCTAssertEqual(chunks.count, 1)
++        XCTAssertTrue((chunks.first!.text as NSString).length <= 400)
++    }
++
++    func testParagraphBreakIsNotMerged() {
++        XCTAssertEqual(SentenceChunker.chunk("One.\n\nTwo.", page: 1).count, 2)
++    }
++
++    func testMixedLongAndShortPiecesKeepOrder() {
++        let text = "A short sentence. " + String(repeating: "long ", count: 150) + " End."
++        let chunks = SentenceChunker.chunk(text, page: 1)
++        XCTAssertTrue(chunks.allSatisfy { ($0.text as NSString).length <= 600 })
++        XCTAssertTrue(chunks.map(\.text).joined(separator: " ").hasPrefix("A short sentence."))
++        XCTAssertTrue(chunks.map(\.text).joined(separator: " ").hasSuffix("End."))
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..c083126b7a18e6f492be9e7396d95fe11abd3a4e
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift
+@@ -0,0 +1,16 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class TextCleanerTests: XCTestCase {
++    func testCleansLinesAndHyphens() {
++        XCTAssertEqual(TextCleaner.clean("infor-\nmation\n12\nwell-known  words"), "information well-known words")
++    }
++
++    func testKeepsParagraphs() {
++        XCTAssertEqual(TextCleaner.clean("one\ntwo\n\nthree"), "one two\n\nthree")
++    }
++
++    func testKeepsMidLineHyphen() {
++        XCTAssertEqual(TextCleaner.clean("well-known"), "well-known")
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift b/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..73b6c325e32e9f105504734c0e9d9d102ea37cee
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift
+@@ -0,0 +1,9 @@
++import SwiftUI
++
++struct ContentView: View {
++    var body: some View {
++        Text("PDF Voice Reader")
++            .font(.title)
++            .frame(maxWidth: .infinity, maxHeight: .infinity)
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift b/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..942092475a45240ae2f57858fae151a2c8370e12
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+@@ -0,0 +1,10 @@
++import SwiftUI
++
++@main
++struct PDFVoiceReaderApp: App {
++    var body: some Scene {
++        WindowGroup {
++            ContentView()
++        }
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a75104e698562df15bca3dfee2e32fe392c9bd3
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift
+@@ -0,0 +1,5 @@
++struct Chunk: Equatable {
++    let page: Int
++    let indexInDocument: Int
++    let text: String
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..095182d641eb1f961814784f245e89f46199b9bb
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift
+@@ -0,0 +1,21 @@
++enum PageNavigator {
++    static func firstIndexOfPage(_ chunks: [Chunk], page: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        return chunks.firstIndex { $0.page >= page } ?? chunks.count - 1
++    }
++
++    static func nextPageStart(_ chunks: [Chunk], currentIndex: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        let index = min(max(currentIndex, 0), chunks.count - 1)
++        return chunks.firstIndex { $0.page > chunks[index].page } ?? chunks.count - 1
++    }
++
++    static func previousPageStart(_ chunks: [Chunk], currentIndex: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        let index = min(max(currentIndex, 0), chunks.count - 1)
++        let page = chunks[index].page
++        guard let firstCurrent = chunks.firstIndex(where: { $0.page == page }), firstCurrent > 0 else { return 0 }
++        let previousPage = chunks[firstCurrent - 1].page
++        return chunks.firstIndex { $0.page == previousPage } ?? 0
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c773daee0beea5582a4398b2ad7cf909c99a6af
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift
+@@ -0,0 +1,74 @@
++import Foundation
++
++enum SentenceChunker {
++    private static let target = 150
++    private static let mergeLimit = 400
++    private static let hardLimit = 600
++
++    static func chunk(_ text: String, page: Int, startIndex: Int = 0) -> [Chunk] {
++        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
++            return []
++        }
++        var result = [String]()
++        let paragraphs = text.components(separatedBy: try! NSRegularExpression(pattern: "\\n\\s*\\n").regularExpression)
++        for paragraph in paragraphs {
++            let pieces = sentencePieces(paragraph.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { splitLongPiece($0) }
++            var current = ""
++            for piece in pieces {
++                if current.isEmpty {
++                    current = piece
++                } else if utf16Length(current) + utf16Length(piece) + 1 <= mergeLimit && utf16Length(current) < target {
++                    current += " \(piece)"
++                } else {
++                    result.append(current)
++                    current = piece
++                }
++            }
++            if !current.isEmpty {
++                result.append(current)
++            }
++        }
++        return result.filter { !$0.isEmpty }.enumerated().map { index, value in
++            Chunk(page: page, indexInDocument: startIndex + index, text: value)
++        }
++    }
++
++    private static func sentencePieces(_ paragraph: String) -> [String] {
++        guard let expression = try? NSRegularExpression(pattern: "(?<=[.!?])\\s+") else {
++            return [paragraph]
++        }
++        let nsText = paragraph as NSString
++        let fullRange = NSRange(location: 0, length: nsText.length)
++        var pieces = [String]()
++        var start = 0
++        expression.enumerateMatches(in: paragraph, range: fullRange) { match, _, _ in
++            guard let match else { return }
++            let piece = nsText.substring(with: NSRange(location: start, length: match.range.location - start)).trimmingCharacters(in: .whitespacesAndNewlines)
++            if !piece.isEmpty { pieces.append(piece) }
++            start = match.range.location + match.range.length
++        }
++        let last = nsText.substring(from: start).trimmingCharacters(in: .whitespacesAndNewlines)
++        if !last.isEmpty { pieces.append(last) }
++        return pieces
++    }
++
++    private static func splitLongPiece(_ piece: String) -> [String] {
++        if utf16Length(piece) <= hardLimit { return [piece] }
++        var result = [String]()
++        var remaining = piece
++        while utf16Length(remaining) > hardLimit {
++            let nsRemaining = remaining as NSString
++            let searchLength = min(hardLimit, nsRemaining.length)
++            let range = nsRemaining.range(of: " ", options: .backwards, range: NSRange(location: 0, length: searchLength))
++            let cut = range.location != NSNotFound && range.location > 0 ? range.location : hardLimit
++            result.append(nsRemaining.substring(with: NSRange(location: 0, length: cut)).trimmingCharacters(in: .whitespacesAndNewlines))
++            remaining = nsRemaining.substring(from: cut).trimmingCharacters(in: .whitespacesAndNewlines)
++        }
++        if !remaining.isEmpty { result.append(remaining) }
++        return result
++    }
++
++    private static func utf16Length(_ text: String) -> Int {
++        (text as NSString).length
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d45929a73d4f88e25df71229dcdb91cdfbb4453
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift
+@@ -0,0 +1,26 @@
++import Foundation
++
++enum TextCleaner {
++    static func clean(_ raw: String) -> String {
++        let fixed = replace(raw, pattern: "-(?:\\r?\\n)(?=[a-z])", with: "")
++        let lines = fixed.components(separatedBy: .newlines).filter { line in
++            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
++            return trimmed.range(of: "^\\d+$", options: .regularExpression) == nil
++        }
++        let joined = lines.map { line in
++            let collapsed = replace(line, pattern: "[ \\t]+", with: " ")
++            return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
++        }.joined(separator: "\n")
++        let paragraphs = replace(joined, pattern: "[ \\t]*\\n[ \\t]*\\n[ \\t]*", with: "\n\n")
++        let linesJoined = replace(paragraphs, pattern: "(?<!\\n)\\n(?!\\n)", with: " ")
++        return replace(linesJoined, pattern: " {2,}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
++    }
++
++    private static func replace(_ text: String, pattern: String, with replacement: String) -> String {
++        guard let expression = try? NSRegularExpression(pattern: pattern) else {
++            return text
++        }
++        let range = NSRange(location: 0, length: (text as NSString).length)
++        return expression.stringByReplacingMatches(in: text, range: range, withTemplate: replacement)
++    }
++}
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\SentenceChunker.swift
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..53c483627d2459f76b1132bd96a0bb8750fa1b7a
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift
+@@ -0,0 +1,27 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class PageNavigatorTests: XCTestCase {
++    private let chunks = [
++        Chunk(page: 1, indexInDocument: 0, text: "a"),
++        Chunk(page: 1, indexInDocument: 1, text: "b"),
++        Chunk(page: 3, indexInDocument: 2, text: "c"),
++        Chunk(page: 3, indexInDocument: 3, text: "d"),
++        Chunk(page: 5, indexInDocument: 4, text: "e")
++    ]
++
++    func testNextAndPreviousPage() {
++        XCTAssertEqual(PageNavigator.nextPageStart(chunks, currentIndex: 0), 2)
++        XCTAssertEqual(PageNavigator.previousPageStart(chunks, currentIndex: 2), 0)
++        XCTAssertEqual(PageNavigator.nextPageStart(chunks, currentIndex: 4), 4)
++    }
++
++    func testFirstOfPageAndJumpPastEnd() {
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 2), 2)
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 99), 4)
++    }
++
++    func testPageWithNoChunksIsSkipped() {
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 4), 4)
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..da7a4cdad690555fc9f424f60b3acbceb0b15099
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift
+@@ -0,0 +1,33 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SentenceChunkerTests: XCTestCase {
++    func testEmptyIsEmpty() {
++        XCTAssertTrue(SentenceChunker.chunk("", page: 1).isEmpty)
++    }
++
++    func testLongTextHasHardLimitAndNoLoss() {
++        let text = String(repeating: "word ", count: 600).trimmingCharacters(in: .whitespacesAndNewlines)
++        let chunks = SentenceChunker.chunk(text, page: 1)
++        XCTAssertTrue(chunks.allSatisfy { ($0.text as NSString).length <= 600 })
++        XCTAssertEqual(chunks.map(\.text).joined(separator: " "), text)
++    }
++
++    func testMergesShortSentencesWithoutExceedingLimit() {
++        let chunks = SentenceChunker.chunk("One. Two. Three.", page: 1)
++        XCTAssertEqual(chunks.count, 1)
++        XCTAssertTrue((chunks.first!.text as NSString).length <= 400)
++    }
++
++    func testParagraphBreakIsNotMerged() {
++        XCTAssertEqual(SentenceChunker.chunk("One.\n\nTwo.", page: 1).count, 2)
++    }
++
++    func testMixedLongAndShortPiecesKeepOrder() {
++        let text = "A short sentence. " + String(repeating: "long ", count: 150) + " End."
++        let chunks = SentenceChunker.chunk(text, page: 1)
++        XCTAssertTrue(chunks.allSatisfy { ($0.text as NSString).length <= 600 })
++        XCTAssertTrue(chunks.map(\.text).joined(separator: " ").hasPrefix("A short sentence."))
++        XCTAssertTrue(chunks.map(\.text).joined(separator: " ").hasSuffix("End."))
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..c083126b7a18e6f492be9e7396d95fe11abd3a4e
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift
+@@ -0,0 +1,16 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class TextCleanerTests: XCTestCase {
++    func testCleansLinesAndHyphens() {
++        XCTAssertEqual(TextCleaner.clean("infor-\nmation\n12\nwell-known  words"), "information well-known words")
++    }
++
++    func testKeepsParagraphs() {
++        XCTAssertEqual(TextCleaner.clean("one\ntwo\n\nthree"), "one two\n\nthree")
++    }
++
++    func testKeepsMidLineHyphen() {
++        XCTAssertEqual(TextCleaner.clean("well-known"), "well-known")
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift b/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..73b6c325e32e9f105504734c0e9d9d102ea37cee
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift
+@@ -0,0 +1,9 @@
++import SwiftUI
++
++struct ContentView: View {
++    var body: some View {
++        Text("PDF Voice Reader")
++            .font(.title)
++            .frame(maxWidth: .infinity, maxHeight: .infinity)
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift b/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..942092475a45240ae2f57858fae151a2c8370e12
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+@@ -0,0 +1,10 @@
++import SwiftUI
++
++@main
++struct PDFVoiceReaderApp: App {
++    var body: some Scene {
++        WindowGroup {
++            ContentView()
++        }
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a75104e698562df15bca3dfee2e32fe392c9bd3
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift
+@@ -0,0 +1,5 @@
++struct Chunk: Equatable {
++    let page: Int
++    let indexInDocument: Int
++    let text: String
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..095182d641eb1f961814784f245e89f46199b9bb
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift
+@@ -0,0 +1,21 @@
++enum PageNavigator {
++    static func firstIndexOfPage(_ chunks: [Chunk], page: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        return chunks.firstIndex { $0.page >= page } ?? chunks.count - 1
++    }
++
++    static func nextPageStart(_ chunks: [Chunk], currentIndex: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        let index = min(max(currentIndex, 0), chunks.count - 1)
++        return chunks.firstIndex { $0.page > chunks[index].page } ?? chunks.count - 1
++    }
++
++    static func previousPageStart(_ chunks: [Chunk], currentIndex: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        let index = min(max(currentIndex, 0), chunks.count - 1)
++        let page = chunks[index].page
++        guard let firstCurrent = chunks.firstIndex(where: { $0.page == page }), firstCurrent > 0 else { return 0 }
++        let previousPage = chunks[firstCurrent - 1].page
++        return chunks.firstIndex { $0.page == previousPage } ?? 0
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..12da6575f9d3af8a234a061ef77bd960e0cfa151
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift
+@@ -0,0 +1,91 @@
++import Foundation
++
++enum SentenceChunker {
++    private static let target = 150
++    private static let mergeLimit = 400
++    private static let hardLimit = 600
++
++    static func chunk(_ text: String, page: Int, startIndex: Int = 0) -> [Chunk] {
++        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
++            return []
++        }
++        var result = [String]()
++        let paragraphs = paragraphPieces(text)
++        for paragraph in paragraphs {
++            let pieces = sentencePieces(paragraph.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { splitLongPiece($0) }
++            var current = ""
++            for piece in pieces {
++                if current.isEmpty {
++                    current = piece
++                } else if utf16Length(current) + utf16Length(piece) + 1 <= mergeLimit && utf16Length(current) < target {
++                    current += " \(piece)"
++                } else {
++                    result.append(current)
++                    current = piece
++                }
++            }
++            if !current.isEmpty {
++                result.append(current)
++            }
++        }
++        return result.filter { !$0.isEmpty }.enumerated().map { index, value in
++            Chunk(page: page, indexInDocument: startIndex + index, text: value)
++        }
++    }
++
++    private static func paragraphPieces(_ text: String) -> [String] {
++        guard let expression = try? NSRegularExpression(pattern: "\\n\\s*\\n") else {
++            return [text]
++        }
++        let nsText = text as NSString
++        let fullRange = NSRange(location: 0, length: nsText.length)
++        var pieces = [String]()
++        var start = 0
++        expression.enumerateMatches(in: text, range: fullRange) { match, _, _ in
++            guard let match else { return }
++            pieces.append(nsText.substring(with: NSRange(location: start, length: match.range.location - start)))
++            start = match.range.location + match.range.length
++        }
++        pieces.append(nsText.substring(from: start))
++        return pieces
++    }
++
++    private static func sentencePieces(_ paragraph: String) -> [String] {
++        guard let expression = try? NSRegularExpression(pattern: "(?<=[.!?])\\s+") else {
++            return [paragraph]
++        }
++        let nsText = paragraph as NSString
++        let fullRange = NSRange(location: 0, length: nsText.length)
++        var pieces = [String]()
++        var start = 0
++        expression.enumerateMatches(in: paragraph, range: fullRange) { match, _, _ in
++            guard let match else { return }
++            let piece = nsText.substring(with: NSRange(location: start, length: match.range.location - start)).trimmingCharacters(in: .whitespacesAndNewlines)
++            if !piece.isEmpty { pieces.append(piece) }
++            start = match.range.location + match.range.length
++        }
++        let last = nsText.substring(from: start).trimmingCharacters(in: .whitespacesAndNewlines)
++        if !last.isEmpty { pieces.append(last) }
++        return pieces
++    }
++
++    private static func splitLongPiece(_ piece: String) -> [String] {
++        if utf16Length(piece) <= hardLimit { return [piece] }
++        var result = [String]()
++        var remaining = piece
++        while utf16Length(remaining) > hardLimit {
++            let nsRemaining = remaining as NSString
++            let searchLength = min(hardLimit, nsRemaining.length)
++            let range = nsRemaining.range(of: " ", options: .backwards, range: NSRange(location: 0, length: searchLength))
++            let cut = range.location != NSNotFound && range.location > 0 ? range.location : hardLimit
++            result.append(nsRemaining.substring(with: NSRange(location: 0, length: cut)).trimmingCharacters(in: .whitespacesAndNewlines))
++            remaining = nsRemaining.substring(from: cut).trimmingCharacters(in: .whitespacesAndNewlines)
++        }
++        if !remaining.isEmpty { result.append(remaining) }
++        return result
++    }
++
++    private static func utf16Length(_ text: String) -> Int {
++        (text as NSString).length
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d45929a73d4f88e25df71229dcdb91cdfbb4453
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift
+@@ -0,0 +1,26 @@
++import Foundation
++
++enum TextCleaner {
++    static func clean(_ raw: String) -> String {
++        let fixed = replace(raw, pattern: "-(?:\\r?\\n)(?=[a-z])", with: "")
++        let lines = fixed.components(separatedBy: .newlines).filter { line in
++            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
++            return trimmed.range(of: "^\\d+$", options: .regularExpression) == nil
++        }
++        let joined = lines.map { line in
++            let collapsed = replace(line, pattern: "[ \\t]+", with: " ")
++            return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
++        }.joined(separator: "\n")
++        let paragraphs = replace(joined, pattern: "[ \\t]*\\n[ \\t]*\\n[ \\t]*", with: "\n\n")
++        let linesJoined = replace(paragraphs, pattern: "(?<!\\n)\\n(?!\\n)", with: " ")
++        return replace(linesJoined, pattern: " {2,}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
++    }
++
++    private static func replace(_ text: String, pattern: String, with replacement: String) -> String {
++        guard let expression = try? NSRegularExpression(pattern: pattern) else {
++            return text
++        }
++        let range = NSRange(location: 0, length: (text as NSString).length)
++        return expression.stringByReplacingMatches(in: text, range: range, withTemplate: replacement)
++    }
++}
+
+codex
+The implementation is in place. I corrected the paragraph splitter to use `NSRegularExpression` matches directly, since Swift does not support passing a regular expression to `components(separatedBy:)`; next I’m doing static checks and preparing the required unverified result report.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --check; Write-Output "--- status ---"; git status --short; Write-Output "--- swift tool availability ---"; Get-Command swiftc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source; Write-Output "--- created files ---"; Get-ChildItem ios/PDFVoiceReader,ios/PDFVoiceReaderTests -Recurse -File | Select-Object -ExpandProperty FullName' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 6235ms:
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1>,<param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1>,<param2>...]
+                          synonym for --dirstat=files,<param1>,<param2>...
+    --check               warn if changes introduce conflict markers or whitespace errors
+    --summary             condensed summary such as creations, renames and mode changes
+    --name-only           show only names of changed files
+    --name-status         show only names and status of changed files
+    --stat[=<width>[,<name-width>[,<count>]]]
+                          generate diffstat
+    --stat-width <width>  generate diffstat with a given width
+    --stat-name-width <width>
+                          generate diffstat with a given name width
+    --stat-graph-width <width>
+                          generate diffstat with a given graph width
+    --stat-count <count>  generate diffstat with limited lines
+    --[no-]compact-summary
+                          generate compact summary in diffstat
+    --binary              output a binary diff that can be applied
+    --[no-]full-index     show full pre- and post-image object names on the "index" lines
+    --[no-]color[=<when>] show colored diff
+    --ws-error-highlight <kind>
+                          highlight whitespace errors in the 'context', 'old' or 'new' lines in the diff
+    -z                    do not munge pathnames and use NULs as output field terminators in --raw or --numstat
+    --[no-]abbrev[=<n>]   use <n> digits to display object names
+    --src-prefix <prefix> show the given source prefix instead of "a/"
+    --dst-prefix <prefix> show the given destination prefix instead of "b/"
+    --line-prefix <prefix>
+                          prepend an additional prefix to every line of output
+    --no-prefix           do not show any source or destination prefix
+    --default-prefix      use default prefixes a/ and b/
+    --inter-hunk-context <n>
+                          show context between diff hunks up to the specified number of lines
+    --output-indicator-new <char>
+                          specify the character to indicate a new line instead of '+'
+    --output-indicator-old <char>
+                          specify the character to indicate an old line instead of '-'
+    --output-indicator-context <char>
+                          specify the character to indicate a context instead of ' '
+
+Diff rename options
+    -B, --break-rewrites[=<n>[/<m>]]
+                          break complete rewrite changes into pairs of delete and create
+    -M, --find-renames[=<n>]
+                          detect renames
+    -D, --irreversible-delete
+                          omit the preimage for deletes
+    -C, --find-copies[=<n>]
+                          detect copies
+    --[no-]find-copies-harder
+                          use unmodified files as source to find copies
+    --no-renames          disable rename detection
+    --[no-]rename-empty   use empty blobs as rename source
+    --[no-]follow         continue listing the history of a file beyond renames
+    -l <n>                prevent rename/copy detection if the number of rename/copy targets exceeds given limit
+
+Diff algorithm options
+    --minimal             produce the smallest possible diff
+    -w, --ignore-all-space
+                          ignore whitespace when comparing lines
+    -b, --ignore-space-change
+                          ignore changes in amount of whitespace
+    --ignore-space-at-eol ignore changes in whitespace at EOL
+    --ignore-cr-at-eol    ignore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+--- status ---
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents'
+'C:/Users/bagda/Documents' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents
+--- swift tool availability ---
+--- created files ---
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\ContentView.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\PDFVoiceReaderApp.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\Chunk.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\PageNavigator.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\SentenceChunker.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\TextCleaner.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PageNavigatorTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\SentenceChunkerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\TextCleanerTests.swift
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\101-result.md
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..53c483627d2459f76b1132bd96a0bb8750fa1b7a
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/PageNavigatorTests.swift
+@@ -0,0 +1,27 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class PageNavigatorTests: XCTestCase {
++    private let chunks = [
++        Chunk(page: 1, indexInDocument: 0, text: "a"),
++        Chunk(page: 1, indexInDocument: 1, text: "b"),
++        Chunk(page: 3, indexInDocument: 2, text: "c"),
++        Chunk(page: 3, indexInDocument: 3, text: "d"),
++        Chunk(page: 5, indexInDocument: 4, text: "e")
++    ]
++
++    func testNextAndPreviousPage() {
++        XCTAssertEqual(PageNavigator.nextPageStart(chunks, currentIndex: 0), 2)
++        XCTAssertEqual(PageNavigator.previousPageStart(chunks, currentIndex: 2), 0)
++        XCTAssertEqual(PageNavigator.nextPageStart(chunks, currentIndex: 4), 4)
++    }
++
++    func testFirstOfPageAndJumpPastEnd() {
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 2), 2)
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 99), 4)
++    }
++
++    func testPageWithNoChunksIsSkipped() {
++        XCTAssertEqual(PageNavigator.firstIndexOfPage(chunks, page: 4), 4)
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..da7a4cdad690555fc9f424f60b3acbceb0b15099
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/SentenceChunkerTests.swift
+@@ -0,0 +1,33 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SentenceChunkerTests: XCTestCase {
++    func testEmptyIsEmpty() {
++        XCTAssertTrue(SentenceChunker.chunk("", page: 1).isEmpty)
++    }
++
++    func testLongTextHasHardLimitAndNoLoss() {
++        let text = String(repeating: "word ", count: 600).trimmingCharacters(in: .whitespacesAndNewlines)
++        let chunks = SentenceChunker.chunk(text, page: 1)
++        XCTAssertTrue(chunks.allSatisfy { ($0.text as NSString).length <= 600 })
++        XCTAssertEqual(chunks.map(\.text).joined(separator: " "), text)
++    }
++
++    func testMergesShortSentencesWithoutExceedingLimit() {
++        let chunks = SentenceChunker.chunk("One. Two. Three.", page: 1)
++        XCTAssertEqual(chunks.count, 1)
++        XCTAssertTrue((chunks.first!.text as NSString).length <= 400)
++    }
++
++    func testParagraphBreakIsNotMerged() {
++        XCTAssertEqual(SentenceChunker.chunk("One.\n\nTwo.", page: 1).count, 2)
++    }
++
++    func testMixedLongAndShortPiecesKeepOrder() {
++        let text = "A short sentence. " + String(repeating: "long ", count: 150) + " End."
++        let chunks = SentenceChunker.chunk(text, page: 1)
++        XCTAssertTrue(chunks.allSatisfy { ($0.text as NSString).length <= 600 })
++        XCTAssertTrue(chunks.map(\.text).joined(separator: " ").hasPrefix("A short sentence."))
++        XCTAssertTrue(chunks.map(\.text).joined(separator: " ").hasSuffix("End."))
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift b/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..c083126b7a18e6f492be9e7396d95fe11abd3a4e
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReaderTests/TextCleanerTests.swift
+@@ -0,0 +1,16 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class TextCleanerTests: XCTestCase {
++    func testCleansLinesAndHyphens() {
++        XCTAssertEqual(TextCleaner.clean("infor-\nmation\n12\nwell-known  words"), "information well-known words")
++    }
++
++    func testKeepsParagraphs() {
++        XCTAssertEqual(TextCleaner.clean("one\ntwo\n\nthree"), "one two\n\nthree")
++    }
++
++    func testKeepsMidLineHyphen() {
++        XCTAssertEqual(TextCleaner.clean("well-known"), "well-known")
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift b/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..73b6c325e32e9f105504734c0e9d9d102ea37cee
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/ContentView.swift
+@@ -0,0 +1,9 @@
++import SwiftUI
++
++struct ContentView: View {
++    var body: some View {
++        Text("PDF Voice Reader")
++            .font(.title)
++            .frame(maxWidth: .infinity, maxHeight: .infinity)
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift b/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..942092475a45240ae2f57858fae151a2c8370e12
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+@@ -0,0 +1,10 @@
++import SwiftUI
++
++@main
++struct PDFVoiceReaderApp: App {
++    var body: some Scene {
++        WindowGroup {
++            ContentView()
++        }
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a75104e698562df15bca3dfee2e32fe392c9bd3
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/Chunk.swift
+@@ -0,0 +1,5 @@
++struct Chunk: Equatable {
++    let page: Int
++    let indexInDocument: Int
++    let text: String
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..095182d641eb1f961814784f245e89f46199b9bb
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/PageNavigator.swift
+@@ -0,0 +1,21 @@
++enum PageNavigator {
++    static func firstIndexOfPage(_ chunks: [Chunk], page: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        return chunks.firstIndex { $0.page >= page } ?? chunks.count - 1
++    }
++
++    static func nextPageStart(_ chunks: [Chunk], currentIndex: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        let index = min(max(currentIndex, 0), chunks.count - 1)
++        return chunks.firstIndex { $0.page > chunks[index].page } ?? chunks.count - 1
++    }
++
++    static func previousPageStart(_ chunks: [Chunk], currentIndex: Int) -> Int {
++        if chunks.isEmpty { return 0 }
++        let index = min(max(currentIndex, 0), chunks.count - 1)
++        let page = chunks[index].page
++        guard let firstCurrent = chunks.firstIndex(where: { $0.page == page }), firstCurrent > 0 else { return 0 }
++        let previousPage = chunks[firstCurrent - 1].page
++        return chunks.firstIndex { $0.page == previousPage } ?? 0
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..12da6575f9d3af8a234a061ef77bd960e0cfa151
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/SentenceChunker.swift
+@@ -0,0 +1,91 @@
++import Foundation
++
++enum SentenceChunker {
++    private static let target = 150
++    private static let mergeLimit = 400
++    private static let hardLimit = 600
++
++    static func chunk(_ text: String, page: Int, startIndex: Int = 0) -> [Chunk] {
++        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
++            return []
++        }
++        var result = [String]()
++        let paragraphs = paragraphPieces(text)
++        for paragraph in paragraphs {
++            let pieces = sentencePieces(paragraph.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { splitLongPiece($0) }
++            var current = ""
++            for piece in pieces {
++                if current.isEmpty {
++                    current = piece
++                } else if utf16Length(current) + utf16Length(piece) + 1 <= mergeLimit && utf16Length(current) < target {
++                    current += " \(piece)"
++                } else {
++                    result.append(current)
++                    current = piece
++                }
++            }
++            if !current.isEmpty {
++                result.append(current)
++            }
++        }
++        return result.filter { !$0.isEmpty }.enumerated().map { index, value in
++            Chunk(page: page, indexInDocument: startIndex + index, text: value)
++        }
++    }
++
++    private static func paragraphPieces(_ text: String) -> [String] {
++        guard let expression = try? NSRegularExpression(pattern: "\\n\\s*\\n") else {
++            return [text]
++        }
++        let nsText = text as NSString
++        let fullRange = NSRange(location: 0, length: nsText.length)
++        var pieces = [String]()
++        var start = 0
++        expression.enumerateMatches(in: text, range: fullRange) { match, _, _ in
++            guard let match else { return }
++            pieces.append(nsText.substring(with: NSRange(location: start, length: match.range.location - start)))
++            start = match.range.location + match.range.length
++        }
++        pieces.append(nsText.substring(from: start))
++        return pieces
++    }
++
++    private static func sentencePieces(_ paragraph: String) -> [String] {
++        guard let expression = try? NSRegularExpression(pattern: "(?<=[.!?])\\s+") else {
++            return [paragraph]
++        }
++        let nsText = paragraph as NSString
++        let fullRange = NSRange(location: 0, length: nsText.length)
++        var pieces = [String]()
++        var start = 0
++        expression.enumerateMatches(in: paragraph, range: fullRange) { match, _, _ in
++            guard let match else { return }
++            let piece = nsText.substring(with: NSRange(location: start, length: match.range.location - start)).trimmingCharacters(in: .whitespacesAndNewlines)
++            if !piece.isEmpty { pieces.append(piece) }
++            start = match.range.location + match.range.length
++        }
++        let last = nsText.substring(from: start).trimmingCharacters(in: .whitespacesAndNewlines)
++        if !last.isEmpty { pieces.append(last) }
++        return pieces
++    }
++
++    private static func splitLongPiece(_ piece: String) -> [String] {
++        if utf16Length(piece) <= hardLimit { return [piece] }
++        var result = [String]()
++        var remaining = piece
++        while utf16Length(remaining) > hardLimit {
++            let nsRemaining = remaining as NSString
++            let searchLength = min(hardLimit, nsRemaining.length)
++            let range = nsRemaining.range(of: " ", options: .backwards, range: NSRange(location: 0, length: searchLength))
++            let cut = range.location != NSNotFound && range.location > 0 ? range.location : hardLimit
++            result.append(nsRemaining.substring(with: NSRange(location: 0, length: cut)).trimmingCharacters(in: .whitespacesAndNewlines))
++            remaining = nsRemaining.substring(from: cut).trimmingCharacters(in: .whitespacesAndNewlines)
++        }
++        if !remaining.isEmpty { result.append(remaining) }
++        return result
++    }
++
++    private static func utf16Length(_ text: String) -> Int {
++        (text as NSString).length
++    }
++}
+diff --git a/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift b/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d45929a73d4f88e25df71229dcdb91cdfbb4453
+--- /dev/null
++++ b/android_pdf_reader/ios/PDFVoiceReader/Text/TextCleaner.swift
+@@ -0,0 +1,26 @@
++import Foundation
++
++enum TextCleaner {
++    static func clean(_ raw: String) -> String {
++        let fixed = replace(raw, pattern: "-(?:\\r?\\n)(?=[a-z])", with: "")
++        let lines = fixed.components(separatedBy: .newlines).filter { line in
++            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
++            return trimmed.range(of: "^\\d+$", options: .regularExpression) == nil
++        }
++        let joined = lines.map { line in
++            let collapsed = replace(line, pattern: "[ \\t]+", with: " ")
++            return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
++        }.joined(separator: "\n")
++        let paragraphs = replace(joined, pattern: "[ \\t]*\\n[ \\t]*\\n[ \\t]*", with: "\n\n")
++        let linesJoined = replace(paragraphs, pattern: "(?<!\\n)\\n(?!\\n)", with: " ")
++        return replace(linesJoined, pattern: " {2,}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
++    }
++
++    private static func replace(_ text: String, pattern: String, with replacement: String) -> String {
++        guard let expression = try? NSRegularExpression(pattern: pattern) else {
++            return text
++        }
++        let range = NSRange(location: 0, length: (text as NSString).length)
++        return expression.stringByReplacingMatches(in: text, range: range, withTemplate: replacement)
++    }
++}
+diff --git a/android_pdf_reader/results/101-result.md b/android_pdf_reader/results/101-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a409d15bc9901f68aa70e4e9f59c64c93b8f9a4b
+--- /dev/null
++++ b/android_pdf_reader/results/101-result.md
+@@ -0,0 +1,38 @@
++# Result format
++
++- Task: 101 iOS scaffold and text pipeline port
++- Status: DONE_UNVERIFIED
++- Summary: Created the iOS SwiftUI app scaffold and ported the Android text cleaner, sentence chunker, chunk model, and page navigator. Added XCTest ports for all Android text tests, preserving UTF-16 length behavior for chunk thresholds. Swift compilation and the cloud acceptance checks could not be run on Windows.
++- Files changed:
++  - `ios/PDFVoiceReader/PDFVoiceReaderApp.swift`
++  - `ios/PDFVoiceReader/ContentView.swift`
++  - `ios/PDFVoiceReader/Text/Chunk.swift`
++  - `ios/PDFVoiceReader/Text/TextCleaner.swift`
++  - `ios/PDFVoiceReader/Text/SentenceChunker.swift`
++  - `ios/PDFVoiceReader/Text/PageNavigator.swift`
++  - `ios/PDFVoiceReaderTests/TextCleanerTests.swift`
++  - `ios/PDFVoiceReaderTests/SentenceChunkerTests.swift`
++  - `ios/PDFVoiceReaderTests/PageNavigatorTests.swift`
++  - Kotlin `TextCleanerTest.cleansLinesAndHyphens` -> Swift `testCleansLinesAndHyphens`
++  - Kotlin `TextCleanerTest.keepsParagraphs` -> Swift `testKeepsParagraphs`
++  - Kotlin `TextCleanerTest.keepsMidLineHyphen` -> Swift `testKeepsMidLineHyphen`
++  - Kotlin `SentenceChunkerTest.emptyIsEmpty` -> Swift `testEmptyIsEmpty`
++  - Kotlin `SentenceChunkerTest.longTextHasHardLimitAndNoLoss` -> Swift `testLongTextHasHardLimitAndNoLoss`
++  - Kotlin `SentenceChunkerTest.mergesShortSentencesWithoutExceedingLimit` -> Swift `testMergesShortSentencesWithoutExceedingLimit`
++  - Kotlin `SentenceChunkerTest.paragraphBreakIsNotMerged` -> Swift `testParagraphBreakIsNotMerged`
++  - Kotlin `SentenceChunkerTest.mixedLongAndShortPiecesKeepOrder` -> Swift `testMixedLongAndShortPiecesKeepOrder`
++  - Kotlin `PageNavigatorTest.nextAndPreviousPage` -> Swift `testNextAndPreviousPage`
++  - Kotlin `PageNavigatorTest.firstOfPageAndJumpPastEnd` -> Swift `testFirstOfPageAndJumpPastEnd`
++  - Kotlin `PageNavigatorTest.pageWithNoChunksIsSkipped` -> Swift `testPageWithNoChunksIsSkipped`
++- Commands run:
++  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/101-ios-scaffold-and-text-pipeline.md; Get-Content tasks/TEMPLATE.md` — read instructions and task; completed successfully.
++  - `Get-Content docs/plan.md; Get-Content app/src/main/java/com/pdfvoicereader/app/text/*.kt; Get-Content app/src/test/java/com/pdfvoicereader/app/text/*` — read plan, Kotlin implementation, and Kotlin tests; completed successfully.
++  - `git diff --check` — could not run because Git reported a dubious repository ownership error.
++  - `git status --short` — could not run because Git reported a dubious repository ownership error.
++  - `Get-Command swiftc -ErrorAction SilentlyContinue` — no Swift compiler available on Windows.
++  - `Get-ChildItem ios/PDFVoiceReader,ios/PDFVoiceReaderTests -Recurse -File` — listed all nine created Swift files successfully.
++- Acceptance checks:
++  - `xcodegen generate` succeeds — NOT RUN; requires macOS/cloud runner.
++  - The app builds — NOT RUN; requires macOS/cloud runner.
++  - All tests in `PDFVoiceReaderTests` pass — NOT RUN; requires macOS/cloud runner.
++- Questions or problems: No implementation questions. Owner must run the configured GitHub Actions macOS workflow and verify XcodeGen generation, app build, and XCTest results.
+
+codex
+Implemented Task 101 and wrote [results/101-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/101-result.md).
+
+Status: `DONE_UNVERIFIED`
+
+Created the iOS SwiftUI scaffold, text pipeline ports, and XCTest equivalents. macOS/XcodeGen/XCTest verification must be performed via the configured GitHub Actions workflow.
+tokens used
+56,881
+Implemented Task 101 and wrote [results/101-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/101-result.md).
+
+Status: `DONE_UNVERIFIED`
+
+Created the iOS SwiftUI scaffold, text pipeline ports, and XCTest equivalents. macOS/XcodeGen/XCTest verification must be performed via the configured GitHub Actions workflow.
