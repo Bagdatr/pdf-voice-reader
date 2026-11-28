@@ -66,6 +66,16 @@ final class SpeechEngine: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         stopSpeech()
     }
 
+    func restore(index: Int, offset: Int) {
+        if chunks.isEmpty { return }
+        stopSpeech()
+        currentIndex = clampIndex(index)
+        ended = false
+        playing = false
+        resumeOffset = offset
+        latestWordOffset = offset
+    }
+
     func skip(toIndex index: Int) {
         if chunks.isEmpty { return }
         speak(index: clampIndex(index), offset: 0)

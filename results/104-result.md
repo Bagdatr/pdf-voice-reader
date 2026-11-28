@@ -1,0 +1,28 @@
+# Result format
+
+- Task: 104 iOS library, saved position, open PDFs from other apps
+- Status: DONE_UNVERIFIED
+- Summary: Added app-local PDF importing, sanitized collision-safe filenames, JSON library persistence, recent-file UI, and saved-position resume handling. Wired external document URLs and the file importer through the library screen, removed direct PDF opening from the player, and added the requested XCTest coverage. iOS compilation and tests were not run because this Windows environment cannot compile Swift.
+- Files changed:
+  - ios/PDFVoiceReader/Library/LibraryEntry.swift
+  - ios/PDFVoiceReader/Library/PdfFileStore.swift
+  - ios/PDFVoiceReader/Library/LibraryStore.swift
+  - ios/PDFVoiceReader/Speech/SpeechEngine.swift
+  - ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+  - ios/PDFVoiceReader/Views/LibraryView.swift
+  - ios/PDFVoiceReader/Views/PlayerView.swift
+  - ios/PDFVoiceReader/ContentView.swift
+  - ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+  - ios/PDFVoiceReaderTests/LibraryTests.swift
+  - ios/PDFVoiceReaderTests/PdfFileStoreTests.swift
+  - ios/PDFVoiceReaderTests/LibraryStoreTests.swift
+- Commands run:
+  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/104-ios-library-position-open-in.md; Get-Content tasks/TEMPLATE.md` — read the required instructions and task.
+  - `Get-Content docs/plan.md; ...` — read the product plan, current iOS files, Android reference files, and Android library tests; output included the full requested source content.
+  - `Select-String -Path ios/PDFVoiceReader/**/*.swift,ios/PDFVoiceReaderTests/*.swift -Pattern 'open\(url|showingImporter' -SimpleMatch` — no matches.
+  - `git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader status --short` — showed the listed iOS files modified/new plus pre-existing repository changes; no Android files changed.
+  - `git diff --check` — could not run because Git rejected the repository ownership before the safe-directory override; no Swift build was attempted.
+- Acceptance checks:
+  - App builds on the cloud macOS workflow — NOT RUN HERE; owner must verify.
+  - All iOS tests pass on the cloud macOS workflow — NOT RUN HERE; owner must verify.
+- Questions or problems: No API uncertainty identified. Android guards ported: clear `currentFileName` before loading a new document, set `pendingRestore` by stored filename, restore only after enough chunks exist, fall back to chunk zero when the saved index is beyond the document, suppress saves while restoration is pending, clamp the saved index, and throttle index-triggered saves to three seconds. Pre-existing changes to `ios/project.yml`, `tasks/STATUS.md`, the task file, and `tasks/104.ready` were not modified.

@@ -1,15 +1,12 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct PlayerView: View {
     @ObservedObject var model: ReaderViewModel
-    @State private var showingImporter = false
 
     var body: some View {
         VStack(spacing: 16) {
             header
             textArea
-            openButton
             controls
             speedRow
             voiceMenu
@@ -17,11 +14,7 @@ struct PlayerView: View {
             errorText
         }
         .padding()
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                model.open(url: url)
-            }
-        }
+        .navigationTitle("")
     }
 
     private var header: some View {
@@ -45,17 +38,6 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
         }
-    }
-
-    private var openButton: some View {
-        Button {
-            showingImporter = true
-        } label: {
-            Label("Open PDF", systemImage: "doc")
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
     }
 
     private var controls: some View {

@@ -1,0 +1,1196 @@
+Task: 104
+Started: 2026-11-28T03:10:35.565Z
+Finished: 2026-11-28T03:15:00.035Z
+Exit code: 0
+Result file written: true
+
+gnore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PdfFileStoreTests.swift
+diff --git a/ios/PDFVoiceReaderTests/LibraryStoreTests.swift b/ios/PDFVoiceReaderTests/LibraryStoreTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3aa09a273bcd674e910d3f15ebc082a22877b1d1
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/LibraryStoreTests.swift
+@@ -0,0 +1,6 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class LibraryStoreTests: XCTestCase {
++    func testPersistsAndDropsDeletedFiles() throws { let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); let files = PdfFileStore(root: root.appendingPathComponent("pdfs")); let source = root.appendingPathComponent("book.pdf"); try Data("pdf".utf8).write(to: source); let name = try files.importFile(from: source); let url = root.appendingPathComponent("library.json"); let entry = LibraryEntry(fileName: name, name: "book", chunkIndex: 0, charOffset: 0, page: 1, totalPages: 1, lastOpened: 1); XCTAssertEqual(LibraryStore(fileURL: url, files: files).upsert(entry), [entry]); XCTAssertEqual(LibraryStore(fileURL: url, files: files).load(), [entry]); files.delete(name); XCTAssertTrue(LibraryStore(fileURL: url, files: files).load().isEmpty) }
++}
+diff --git a/ios/PDFVoiceReaderTests/LibraryTests.swift b/ios/PDFVoiceReaderTests/LibraryTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b180a61f16e71ccd13c405a35366afe32aed65f1
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/LibraryTests.swift
+@@ -0,0 +1,10 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class LibraryTests: XCTestCase {
++    let first = LibraryEntry(fileName: "a.pdf", name: "A", chunkIndex: 1, charOffset: 2, page: 3, totalPages: 4, lastOpened: 5)
++    let second = LibraryEntry(fileName: "b.pdf", name: "B", chunkIndex: 2, charOffset: 3, page: 4, totalPages: 5, lastOpened: 6)
++    func testRoundTrip() { XCTAssertEqual(LibraryJson.decode(LibraryJson.encode([first, second])), [first, second]) }
++    func testInvalidIsEmpty() { XCTAssertEqual(LibraryJson.decode(""), []); XCTAssertEqual(LibraryJson.decode("not json"), []) }
++    func testUpsertReplacesMovesAndCaps() { let replacement = LibraryEntry(fileName: "a.pdf", name: "Updated", chunkIndex: 1, charOffset: 2, page: 3, totalPages: 4, lastOpened: 5); XCTAssertEqual(LibraryList.upsert([first, second], replacement, max: 2), [replacement, second]); XCTAssertEqual(LibraryList.upsert([replacement, second], LibraryEntry(fileName: "c.pdf", name: "C", chunkIndex: 0, charOffset: 0, page: 1, totalPages: 1, lastOpened: 7), max: 2).count, 2) }
++}
+diff --git a/ios/PDFVoiceReaderTests/PdfFileStoreTests.swift b/ios/PDFVoiceReaderTests/PdfFileStoreTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b5b9031909602d278848d5f9db5c147671b21bd
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/PdfFileStoreTests.swift
+@@ -0,0 +1,6 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class PdfFileStoreTests: XCTestCase {
++    func testImportSanitizesDeduplicatesCollisionsAndDeletes() throws { let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); let store = PdfFileStore(root: root); let source = root.appendingPathComponent("input file"); try Data("one".utf8).write(to: source); let first = try store.importFile(from: source); XCTAssertEqual(first, "input_file.pdf"); XCTAssertEqual(try store.importFile(from: source), first); let otherFolder = root.appendingPathComponent("other"); try FileManager.default.createDirectory(at: otherFolder, withIntermediateDirectories: true); let other = otherFolder.appendingPathComponent("input file"); try Data("two".utf8).write(to: other); XCTAssertEqual(try store.importFile(from: other), "input_file-2.pdf"); XCTAssertTrue(store.exists(first)); store.delete(first); XCTAssertFalse(store.exists(first)) }
++}
+diff --git a/ios/PDFVoiceReader/ContentView.swift b/ios/PDFVoiceReader/ContentView.swift
+index e66c31ae98a30537bc013d750c5e81d2136b8f6c..ddb6b6b34ec4b16141d01ac6355f43e2c6b45adc
+--- a/ios/PDFVoiceReader/ContentView.swift
++++ b/ios/PDFVoiceReader/ContentView.swift
+@@ -1,6 +1,12 @@
+ import SwiftUI
+ 
+ struct ContentView: View {
+-    @StateObject private var model = ReaderViewModel()
+-    var body: some View { PlayerView(model: model) }
++    @ObservedObject var model: ReaderViewModel
++    @State private var showPlayer = false
++    @Environment(\.scenePhase) private var scenePhase
++    var body: some View {
++        NavigationStack { LibraryView(model: model, showPlayer: $showPlayer).navigationDestination(isPresented: $showPlayer) { PlayerView(model: model) } }
++            .onOpenURL { url in model.openExternal(url: url); showPlayer = true }
++            .onChange(of: scenePhase) { phase in if phase != .active { model.savePosition() } }
++    }
+ }
+diff --git a/ios/PDFVoiceReader/Library/LibraryEntry.swift b/ios/PDFVoiceReader/Library/LibraryEntry.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..9956e9a957b92df084ab97a599899feaa8d4b787
+--- /dev/null
++++ b/ios/PDFVoiceReader/Library/LibraryEntry.swift
+@@ -0,0 +1,30 @@
++import Foundation
++
++struct LibraryEntry: Codable, Equatable {
++    let fileName: String
++    let name: String
++    let chunkIndex: Int
++    let charOffset: Int
++    let page: Int
++    let totalPages: Int
++    let lastOpened: Double
++}
++
++enum LibraryJson {
++    static func encode(_ entries: [LibraryEntry]) -> String {
++        guard let data = try? JSONEncoder().encode(entries) else { return "[]" }
++        return String(data: data, encoding: .utf8) ?? "[]"
++    }
++
++    static func decode(_ text: String) -> [LibraryEntry] {
++        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
++        guard let data = text.data(using: .utf8) else { return [] }
++        return (try? JSONDecoder().decode([LibraryEntry].self, from: data)) ?? []
++    }
++}
++
++enum LibraryList {
++    static func upsert(_ entries: [LibraryEntry], _ entry: LibraryEntry, max: Int = 20) -> [LibraryEntry] {
++        Array(([entry] + entries.filter { $0.fileName != entry.fileName }).prefix(max))
++    }
++}
+diff --git a/ios/PDFVoiceReader/Library/LibraryStore.swift b/ios/PDFVoiceReader/Library/LibraryStore.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c63beec3bfa689da1318869a3717788a3688e40
+--- /dev/null
++++ b/ios/PDFVoiceReader/Library/LibraryStore.swift
+@@ -0,0 +1,31 @@
++import Foundation
++
++final class LibraryStore {
++    private let fileURL: URL
++    private let files: PdfFileStore
++
++    init(fileURL: URL, files: PdfFileStore) {
++        self.fileURL = fileURL
++        self.files = files
++    }
++
++    static func appDefault() -> LibraryStore {
++        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
++        let files = PdfFileStore.appDefault()
++        return LibraryStore(fileURL: support.appendingPathComponent("library.json"), files: files)
++    }
++
++    func load() -> [LibraryEntry] {
++        let entries = (try? String(contentsOf: fileURL, encoding: .utf8)).map(LibraryJson.decode) ?? []
++        return entries.filter { files.exists($0.fileName) }
++    }
++
++    func upsert(_ entry: LibraryEntry) -> [LibraryEntry] {
++        let old = load()
++        let updated = LibraryList.upsert(old, entry)
++        let kept = Set(updated.map(\.fileName))
++        old.filter { !kept.contains($0.fileName) }.forEach { files.delete($0.fileName) }
++        try? Data(LibraryJson.encode(updated).utf8).write(to: fileURL, options: .atomic)
++        return updated
++    }
++}
+diff --git a/ios/PDFVoiceReader/Library/PdfFileStore.swift b/ios/PDFVoiceReader/Library/PdfFileStore.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f99947acafb2990ae6eb9fef72e5124876216e1f
+--- /dev/null
++++ b/ios/PDFVoiceReader/Library/PdfFileStore.swift
+@@ -0,0 +1,39 @@
++import Foundation
++
++struct PdfFileStore {
++    let root: URL
++
++    init(root: URL) {
++        self.root = root
++        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
++    }
++
++    static func appDefault() -> PdfFileStore {
++        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
++        return PdfFileStore(root: support.appendingPathComponent("PDFs", isDirectory: true))
++    }
++
++    func importFile(from source: URL) throws -> String {
++        let accessed = source.startAccessingSecurityScopedResource()
++        defer { if accessed { source.stopAccessingSecurityScopedResource() } }
++        let original = source.lastPathComponent
++        var name = String(original.map { $0.isASCII && ($0.isLetter || $0.isNumber || ".-_".contains($0)) ? $0 : "_" })
++        if !name.lowercased().hasSuffix(".pdf") { name += ".pdf" }
++        var candidate = name
++        var suffix = 2
++        while FileManager.default.fileExists(atPath: url(forFileName: candidate).path) {
++            if FileManager.default.contentsEqual(atPath: url(forFileName: candidate).path, andPath: source.path) { return candidate }
++            let base = String(name.dropLast(4))
++            candidate = "\(base)-\(suffix).pdf"
++            suffix += 1
++        }
++        try FileManager.default.copyItem(at: source, to: url(forFileName: candidate))
++        return candidate
++    }
++
++    func url(forFileName name: String) -> URL { root.appendingPathComponent(name, isDirectory: false) }
++
++    func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: url(forFileName: name).path) }
++
++    func delete(_ name: String) { try? FileManager.default.removeItem(at: url(forFileName: name)) }
++}
+diff --git a/ios/PDFVoiceReader/PDFVoiceReaderApp.swift b/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+index 942092475a45240ae2f57858fae151a2c8370e12..2629a57ef703e06f67581749393d08f5d13da4b2
+--- a/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
++++ b/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+@@ -2,9 +2,10 @@
+ 
+ @main
+ struct PDFVoiceReaderApp: App {
++    @StateObject private var model = ReaderViewModel()
+     var body: some Scene {
+         WindowGroup {
+-            ContentView()
++            ContentView(model: model)
+         }
+     }
+ }
+diff --git a/ios/PDFVoiceReader/Speech/SpeechEngine.swift b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+index 965d38d72803ae1c120869c98400998a33a2d142..b945a640d663d749e1e56c893e17ea7d7a141015
+--- a/ios/PDFVoiceReader/Speech/SpeechEngine.swift
++++ b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+@@ -66,6 +66,16 @@
+         stopSpeech()
+     }
+ 
++    func restore(index: Int, offset: Int) {
++        if chunks.isEmpty { return }
++        stopSpeech()
++        currentIndex = clampIndex(index)
++        ended = false
++        playing = false
++        resumeOffset = offset
++        latestWordOffset = offset
++    }
++
+     func skip(toIndex index: Int) {
+         if chunks.isEmpty { return }
+         speak(index: clampIndex(index), offset: 0)
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+index ef3ab71cda4fab2ddcc9732936bf60f5a6f8c7a6..b11f9ea2dba8cbf29316bfe0ca03ace08b3e0571
+--- a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -1,7 +1,6 @@
+ import Combine
+ import Foundation
+ 
+-// All state is changed on the main thread only; background work hops back with DispatchQueue.main.
+ final class ReaderViewModel: ObservableObject {
+     let engine = SpeechEngine()
+     @Published var title = ""
+@@ -10,46 +9,62 @@
+     @Published var loading = false
+     @Published var errorMessage: String?
+     @Published var chunks = [Chunk]()
+-
++    @Published var library: [LibraryEntry]
+     private let audioSessionObserver: AudioSessionObserver
+     let sleepTimer = SleepTimer()
+     private var nowPlaying: NowPlayingController!
++    private let files: PdfFileStore
++    private let store: LibraryStore
+     private var extractionTask: Task<Void, Never>?
+     private var loadID = 0
+     private var started = false
++    private var pendingRestore: LibraryEntry?
++    private var currentFileName: String?
++    private var lastObservedIndex = 0
++    private var lastSavedAt = Date.distantPast
+     private var cancellables = Set<AnyCancellable>()
+ 
+-    init() {
++    init(store: LibraryStore = .appDefault(), files: PdfFileStore = .appDefault()) {
++        self.store = store
++        self.files = files
++        library = store.load()
+         audioSessionObserver = AudioSessionObserver(engine: engine)
+-        engine.objectWillChange
+-            .sink { [weak self] _ in
+-                self?.objectWillChange.send()
+-                DispatchQueue.main.async { self?.updateNowPlaying() }
++        engine.objectWillChange.sink { [weak self] _ in
++            self?.objectWillChange.send()
++            DispatchQueue.main.async {
++                guard let self else { return }
++                if self.engine.currentIndex != self.lastObservedIndex {
++                    self.lastObservedIndex = self.engine.currentIndex
++                    if Date().timeIntervalSince(self.lastSavedAt) >= 3 { self.savePosition() }
++                }
++                if !self.engine.playing && !self.chunks.isEmpty { self.savePosition() }
++                self.updateNowPlaying()
+             }
+-            .store(in: &cancellables)
+-        sleepTimer.objectWillChange
+-            .sink { [weak self] _ in self?.objectWillChange.send() }
+-            .store(in: &cancellables)
+-        nowPlaying = NowPlayingController(
+-            engine: engine,
+-            onNextPage: { [weak self] in self?.nextPage() },
+-            onPreviousPage: { [weak self] in self?.previousPage() }
+-        )
++        }.store(in: &cancellables)
++        sleepTimer.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
++        nowPlaying = NowPlayingController(engine: engine, onNextPage: { [weak self] in self?.nextPage() }, onPreviousPage: { [weak self] in self?.previousPage() })
+     }
+ 
+-    var currentPage: Int {
+-        chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0
+-    }
++    var currentPage: Int { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0 }
++    var currentText: String { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : "" }
+ 
+-    var currentText: String {
+-        chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : ""
++    func openExternal(url: URL) {
++        do {
++            let fileName = try files.importFile(from: url)
++            load(fileName: fileName, displayName: url.deletingPathExtension().lastPathComponent)
++        } catch { errorMessage = "Could not open this PDF" }
+     }
+ 
+-    func open(url: URL) {
++    func openEntry(_ entry: LibraryEntry) { load(fileName: entry.fileName, displayName: entry.name) }
++
++    private func load(fileName: String, displayName: String) {
++        if currentFileName == fileName && !loading && !chunks.isEmpty { return }
+         extractionTask?.cancel()
+         loadID += 1
+         let id = loadID
+-        title = url.deletingPathExtension().lastPathComponent
++        currentFileName = nil
++        pendingRestore = library.first { $0.fileName == fileName }
++        title = displayName
+         totalPages = 0
+         loadedPages = 0
+         loading = true
+@@ -58,98 +73,64 @@
+         started = false
+         engine.load([])
+         engine.setLoading(true)
++        currentFileName = fileName
+         updateNowPlaying()
+-        let accessed = url.startAccessingSecurityScopedResource()
++        let url = files.url(forFileName: fileName)
+         extractionTask = Task.detached { [weak self] in
+             var chunkCount = 0
+-            let error = PdfTextExtractor.extractPages(
+-                url: url,
+-                onTotal: { total in
+-                    DispatchQueue.main.async { self?.handleTotal(total, id: id) }
+-                },
+-                onPage: { page in
+-                    let pageChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: chunkCount)
+-                    chunkCount += pageChunks.count
+-                    DispatchQueue.main.async { self?.handlePage(page.number, chunks: pageChunks, id: id) }
+-                }
+-            )
+-            if accessed { url.stopAccessingSecurityScopedResource() }
++            let error = PdfTextExtractor.extractPages(url: url, onTotal: { total in DispatchQueue.main.async { self?.handleTotal(total, id: id) } }, onPage: { page in
++                let pageChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: chunkCount)
++                chunkCount += pageChunks.count
++                DispatchQueue.main.async { self?.handlePage(page.number, chunks: pageChunks, id: id) }
++            })
+             DispatchQueue.main.async { self?.handleFinished(error, id: id) }
+         }
+     }
+ 
+-    func togglePlay() {
+-        if engine.playing {
+-            engine.pause()
+-        } else {
+-            engine.play()
+-        }
+-    }
+-
+-    func nextPage() {
+-        engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex))
+-    }
+-
+-    func previousPage() {
+-        engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex))
+-    }
+-
+-    func setRate(_ value: Float) {
+-        engine.setRate(value)
+-    }
+-
+-    func voiceOptions() -> [VoiceOption] {
+-        VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier)
++    func savePosition() {
++        guard let fileName = currentFileName, !chunks.isEmpty, pendingRestore == nil else { return }
++        let index = min(max(engine.currentIndex, 0), chunks.count - 1)
++        let chunk = chunks[index]
++        let entry = LibraryEntry(fileName: fileName, name: title, chunkIndex: index, charOffset: engine.currentOffset(), page: chunk.page, totalPages: totalPages, lastOpened: Date().timeIntervalSince1970)
++        library = store.upsert(entry)
++        lastSavedAt = Date()
+     }
+ 
+-    func setVoice(_ identifier: String) {
+-        engine.setVoice(identifier)
+-    }
++    func togglePlay() { if engine.playing { engine.pause(); savePosition() } else { engine.play() } }
++    func nextPage() { engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex)) }
++    func previousPage() { engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex)) }
++    func setRate(_ value: Float) { engine.setRate(value) }
++    func voiceOptions() -> [VoiceOption] { VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier) }
++    func setVoice(_ identifier: String) { engine.setVoice(identifier) }
++    func startSleepTimer(minutes: Int) { sleepTimer.start(minutes: minutes) { [weak self] in self?.engine.pause(); self?.savePosition() } }
++    func cancelSleepTimer() { sleepTimer.cancel() }
++    var sleepTimerText: String? { guard let seconds = sleepTimer.remainingSeconds else { return nil }; return SleepTimerLabel.remaining(Int64(seconds) * 1000) }
+ 
+-    func startSleepTimer(minutes: Int) {
+-        sleepTimer.start(minutes: minutes) { [weak self] in
+-            self?.engine.pause()
+-        }
+-    }
+-
+-    func cancelSleepTimer() {
+-        sleepTimer.cancel()
+-    }
+-
+-    var sleepTimerText: String? {
+-        guard let seconds = sleepTimer.remainingSeconds else { return nil }
+-        return SleepTimerLabel.remaining(Int64(seconds) * 1000)
+-    }
+-
+-    private func updateNowPlaying() {
+-        nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing)
+-    }
+-
+-    private func handleTotal(_ total: Int, id: Int) {
+-        if id != loadID { return }
+-        totalPages = total
+-        updateNowPlaying()
+-    }
+-
++    private func updateNowPlaying() { nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing) }
++    private func handleTotal(_ total: Int, id: Int) { if id == loadID { totalPages = total; updateNowPlaying() } }
+     private func handlePage(_ number: Int, chunks pageChunks: [Chunk], id: Int) {
+         if id != loadID { return }
+         loadedPages = number
+         chunks += pageChunks
+         engine.append(pageChunks)
+-        if !started && !pageChunks.isEmpty {
++        if let saved = pendingRestore, chunks.count > saved.chunkIndex {
++            engine.restore(index: saved.chunkIndex, offset: saved.charOffset)
++            pendingRestore = nil
++            started = true
++            engine.play()
++        } else if pendingRestore == nil && !started && !pageChunks.isEmpty {
+             started = true
+             engine.play(fromIndex: 0)
+         }
+     }
+-
+     private func handleFinished(_ error: Error?, id: Int) {
+         if id != loadID { return }
+         loading = false
+         engine.setLoading(false)
+-        if let error = error {
+-            errorMessage = error.localizedDescription
+-        } else if chunks.isEmpty {
+-            errorMessage = "No readable text found. Scanned PDFs are not supported yet."
++        if pendingRestore != nil {
++            pendingRestore = nil
++            if !chunks.isEmpty && !started { started = true; engine.play(fromIndex: 0) }
+         }
++        if let error { errorMessage = error.localizedDescription } else if chunks.isEmpty { errorMessage = "No readable text found. Scanned PDFs are not supported yet." }
+     }
+ }
+diff --git a/ios/PDFVoiceReader/Views/LibraryView.swift b/ios/PDFVoiceReader/Views/LibraryView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3570af05ee1270a0f42c72d952fe00b78c3f6b36
+--- /dev/null
++++ b/ios/PDFVoiceReader/Views/LibraryView.swift
+@@ -0,0 +1,22 @@
++import SwiftUI
++import UniformTypeIdentifiers
++
++struct LibraryView: View {
++    @ObservedObject var model: ReaderViewModel
++    @Binding var showPlayer: Bool
++    @State private var showingImporter = false
++    var body: some View {
++        VStack(alignment: .leading, spacing: 12) {
++            Text("PDF Voice Reader").font(.largeTitle)
++            Button("Choose PDF") { showingImporter = true }.buttonStyle(.borderedProminent).controlSize(.large)
++            if !model.chunks.isEmpty { Button { showPlayer = true } label: { nowPlaying }.buttonStyle(.plain) }
++            Text("Recent files").font(.title2)
++            if model.library.isEmpty { Text("No files yet. Tap Choose PDF.") } else { List(model.library, id: \.fileName) { entry in Button { model.openEntry(entry); showPlayer = true } label: { entryRow(entry) } } }
++            Spacer()
++        }.padding().navigationTitle("").fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in
++            if case .success(let urls) = result, let url = urls.first { model.openExternal(url: url); showPlayer = true }
++        }
++    }
++    private var nowPlaying: some View { VStack(alignment: .leading) { Text("Now playing").font(.headline); Text(model.title); Text("Page \(model.currentPage) of \(model.totalPages)").font(.caption) }.frame(maxWidth: .infinity, alignment: .leading).padding().background(.thinMaterial).cornerRadius(10) }
++    private func entryRow(_ entry: LibraryEntry) -> some View { VStack(alignment: .leading) { Text(entry.name).lineLimit(2); Text("Page \(entry.page) of \(entry.totalPages)").font(.caption); ProgressView(value: entry.totalPages > 0 ? Double(entry.page) / Double(entry.totalPages) : 0) }.frame(minHeight: 72, alignment: .leading) }
++}
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+index d3996d2317f02098cc942afc9d2331f91d713b6d..bbbeb07ebdb2b23d03aa19d7342ca660ce5b67d3
+--- a/ios/PDFVoiceReader/Views/PlayerView.swift
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -1,15 +1,12 @@
+ import SwiftUI
+-import UniformTypeIdentifiers
+ 
+ struct PlayerView: View {
+     @ObservedObject var model: ReaderViewModel
+-    @State private var showingImporter = false
+ 
+     var body: some View {
+         VStack(spacing: 16) {
+             header
+             textArea
+-            openButton
+             controls
+             speedRow
+             voiceMenu
+@@ -17,11 +14,7 @@
+             errorText
+         }
+         .padding()
+-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in
+-            if case .success(let urls) = result, let url = urls.first {
+-                model.open(url: url)
+-            }
+-        }
++        .navigationTitle("")
+     }
+ 
+     private var header: some View {
+@@ -44,18 +37,7 @@
+                 .font(.system(size: 26))
+                 .frame(maxWidth: .infinity, alignment: .leading)
+                 .padding()
+-        }
+-    }
+-
+-    private var openButton: some View {
+-        Button {
+-            showingImporter = true
+-        } label: {
+-            Label("Open PDF", systemImage: "doc")
+-                .frame(maxWidth: .infinity)
+         }
+-        .buttonStyle(.borderedProminent)
+-        .controlSize(.large)
+     }
+ 
+     private var controls: some View {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Select-String -Path ios/PDFVoiceReader/**/*.swift,ios/PDFVoiceReaderTests/*.swift -Pattern 'open\\(url|showingImporter' -SimpleMatch; Write-Output \"--- files ---\"; Get-ChildItem ios/PDFVoiceReader/Library,ios/PDFVoiceReader/Views,ios/PDFVoiceReaderTests -File | Select-Object -ExpandProperty FullName; Write-Output \"--- status ---\"; git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader status --short" in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 525ms:
+--- files ---
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Library\LibraryEntry.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Library\LibraryStore.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Library\PdfFileStore.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Views\LibraryView.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Views\PlayerView.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\LibraryStoreTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\LibraryTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PageNavigatorTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PdfFileStoreTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PdfTextExtractorTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\SentenceChunkerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\SleepTimerLabelTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\SleepTimerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\TextCleanerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\VoiceSettingsTests.swift
+--- status ---
+ M ios/PDFVoiceReader/ContentView.swift
+ M ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+ M ios/PDFVoiceReader/Speech/SpeechEngine.swift
+ M ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+ M ios/PDFVoiceReader/Views/PlayerView.swift
+ M ios/project.yml
+ M tasks/STATUS.md
+?? ios/PDFVoiceReader/Library/
+?? ios/PDFVoiceReader/Views/LibraryView.swift
+?? ios/PDFVoiceReaderTests/LibraryStoreTests.swift
+?? ios/PDFVoiceReaderTests/LibraryTests.swift
+?? ios/PDFVoiceReaderTests/PdfFileStoreTests.swift
+?? tasks/104-ios-library-position-open-in.md
+?? tasks/104.ready
+
+codex
+Static checks found no stale player importer/open references. The repository also contains pre-existing changes to `ios/project.yml`, `tasks/STATUS.md`, the task file, and `tasks/104.ready`; I left those untouched. I’m recording the required `DONE_UNVERIFIED` result now, including the Android guard mappings and the commands/results.
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\104-result.md
+diff --git a/ios/PDFVoiceReaderTests/LibraryStoreTests.swift b/ios/PDFVoiceReaderTests/LibraryStoreTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3aa09a273bcd674e910d3f15ebc082a22877b1d1
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/LibraryStoreTests.swift
+@@ -0,0 +1,6 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class LibraryStoreTests: XCTestCase {
++    func testPersistsAndDropsDeletedFiles() throws { let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); let files = PdfFileStore(root: root.appendingPathComponent("pdfs")); let source = root.appendingPathComponent("book.pdf"); try Data("pdf".utf8).write(to: source); let name = try files.importFile(from: source); let url = root.appendingPathComponent("library.json"); let entry = LibraryEntry(fileName: name, name: "book", chunkIndex: 0, charOffset: 0, page: 1, totalPages: 1, lastOpened: 1); XCTAssertEqual(LibraryStore(fileURL: url, files: files).upsert(entry), [entry]); XCTAssertEqual(LibraryStore(fileURL: url, files: files).load(), [entry]); files.delete(name); XCTAssertTrue(LibraryStore(fileURL: url, files: files).load().isEmpty) }
++}
+diff --git a/ios/PDFVoiceReaderTests/LibraryTests.swift b/ios/PDFVoiceReaderTests/LibraryTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b180a61f16e71ccd13c405a35366afe32aed65f1
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/LibraryTests.swift
+@@ -0,0 +1,10 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class LibraryTests: XCTestCase {
++    let first = LibraryEntry(fileName: "a.pdf", name: "A", chunkIndex: 1, charOffset: 2, page: 3, totalPages: 4, lastOpened: 5)
++    let second = LibraryEntry(fileName: "b.pdf", name: "B", chunkIndex: 2, charOffset: 3, page: 4, totalPages: 5, lastOpened: 6)
++    func testRoundTrip() { XCTAssertEqual(LibraryJson.decode(LibraryJson.encode([first, second])), [first, second]) }
++    func testInvalidIsEmpty() { XCTAssertEqual(LibraryJson.decode(""), []); XCTAssertEqual(LibraryJson.decode("not json"), []) }
++    func testUpsertReplacesMovesAndCaps() { let replacement = LibraryEntry(fileName: "a.pdf", name: "Updated", chunkIndex: 1, charOffset: 2, page: 3, totalPages: 4, lastOpened: 5); XCTAssertEqual(LibraryList.upsert([first, second], replacement, max: 2), [replacement, second]); XCTAssertEqual(LibraryList.upsert([replacement, second], LibraryEntry(fileName: "c.pdf", name: "C", chunkIndex: 0, charOffset: 0, page: 1, totalPages: 1, lastOpened: 7), max: 2).count, 2) }
++}
+diff --git a/ios/PDFVoiceReaderTests/PdfFileStoreTests.swift b/ios/PDFVoiceReaderTests/PdfFileStoreTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b5b9031909602d278848d5f9db5c147671b21bd
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/PdfFileStoreTests.swift
+@@ -0,0 +1,6 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class PdfFileStoreTests: XCTestCase {
++    func testImportSanitizesDeduplicatesCollisionsAndDeletes() throws { let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); let store = PdfFileStore(root: root); let source = root.appendingPathComponent("input file"); try Data("one".utf8).write(to: source); let first = try store.importFile(from: source); XCTAssertEqual(first, "input_file.pdf"); XCTAssertEqual(try store.importFile(from: source), first); let otherFolder = root.appendingPathComponent("other"); try FileManager.default.createDirectory(at: otherFolder, withIntermediateDirectories: true); let other = otherFolder.appendingPathComponent("input file"); try Data("two".utf8).write(to: other); XCTAssertEqual(try store.importFile(from: other), "input_file-2.pdf"); XCTAssertTrue(store.exists(first)); store.delete(first); XCTAssertFalse(store.exists(first)) }
++}
+diff --git a/ios/PDFVoiceReader/ContentView.swift b/ios/PDFVoiceReader/ContentView.swift
+index e66c31ae98a30537bc013d750c5e81d2136b8f6c..ddb6b6b34ec4b16141d01ac6355f43e2c6b45adc
+--- a/ios/PDFVoiceReader/ContentView.swift
++++ b/ios/PDFVoiceReader/ContentView.swift
+@@ -1,6 +1,12 @@
+ import SwiftUI
+ 
+ struct ContentView: View {
+-    @StateObject private var model = ReaderViewModel()
+-    var body: some View { PlayerView(model: model) }
++    @ObservedObject var model: ReaderViewModel
++    @State private var showPlayer = false
++    @Environment(\.scenePhase) private var scenePhase
++    var body: some View {
++        NavigationStack { LibraryView(model: model, showPlayer: $showPlayer).navigationDestination(isPresented: $showPlayer) { PlayerView(model: model) } }
++            .onOpenURL { url in model.openExternal(url: url); showPlayer = true }
++            .onChange(of: scenePhase) { phase in if phase != .active { model.savePosition() } }
++    }
+ }
+diff --git a/ios/PDFVoiceReader/Library/LibraryEntry.swift b/ios/PDFVoiceReader/Library/LibraryEntry.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..9956e9a957b92df084ab97a599899feaa8d4b787
+--- /dev/null
++++ b/ios/PDFVoiceReader/Library/LibraryEntry.swift
+@@ -0,0 +1,30 @@
++import Foundation
++
++struct LibraryEntry: Codable, Equatable {
++    let fileName: String
++    let name: String
++    let chunkIndex: Int
++    let charOffset: Int
++    let page: Int
++    let totalPages: Int
++    let lastOpened: Double
++}
++
++enum LibraryJson {
++    static func encode(_ entries: [LibraryEntry]) -> String {
++        guard let data = try? JSONEncoder().encode(entries) else { return "[]" }
++        return String(data: data, encoding: .utf8) ?? "[]"
++    }
++
++    static func decode(_ text: String) -> [LibraryEntry] {
++        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
++        guard let data = text.data(using: .utf8) else { return [] }
++        return (try? JSONDecoder().decode([LibraryEntry].self, from: data)) ?? []
++    }
++}
++
++enum LibraryList {
++    static func upsert(_ entries: [LibraryEntry], _ entry: LibraryEntry, max: Int = 20) -> [LibraryEntry] {
++        Array(([entry] + entries.filter { $0.fileName != entry.fileName }).prefix(max))
++    }
++}
+diff --git a/ios/PDFVoiceReader/Library/LibraryStore.swift b/ios/PDFVoiceReader/Library/LibraryStore.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c63beec3bfa689da1318869a3717788a3688e40
+--- /dev/null
++++ b/ios/PDFVoiceReader/Library/LibraryStore.swift
+@@ -0,0 +1,31 @@
++import Foundation
++
++final class LibraryStore {
++    private let fileURL: URL
++    private let files: PdfFileStore
++
++    init(fileURL: URL, files: PdfFileStore) {
++        self.fileURL = fileURL
++        self.files = files
++    }
++
++    static func appDefault() -> LibraryStore {
++        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
++        let files = PdfFileStore.appDefault()
++        return LibraryStore(fileURL: support.appendingPathComponent("library.json"), files: files)
++    }
++
++    func load() -> [LibraryEntry] {
++        let entries = (try? String(contentsOf: fileURL, encoding: .utf8)).map(LibraryJson.decode) ?? []
++        return entries.filter { files.exists($0.fileName) }
++    }
++
++    func upsert(_ entry: LibraryEntry) -> [LibraryEntry] {
++        let old = load()
++        let updated = LibraryList.upsert(old, entry)
++        let kept = Set(updated.map(\.fileName))
++        old.filter { !kept.contains($0.fileName) }.forEach { files.delete($0.fileName) }
++        try? Data(LibraryJson.encode(updated).utf8).write(to: fileURL, options: .atomic)
++        return updated
++    }
++}
+diff --git a/ios/PDFVoiceReader/Library/PdfFileStore.swift b/ios/PDFVoiceReader/Library/PdfFileStore.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f99947acafb2990ae6eb9fef72e5124876216e1f
+--- /dev/null
++++ b/ios/PDFVoiceReader/Library/PdfFileStore.swift
+@@ -0,0 +1,39 @@
++import Foundation
++
++struct PdfFileStore {
++    let root: URL
++
++    init(root: URL) {
++        self.root = root
++        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
++    }
++
++    static func appDefault() -> PdfFileStore {
++        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
++        return PdfFileStore(root: support.appendingPathComponent("PDFs", isDirectory: true))
++    }
++
++    func importFile(from source: URL) throws -> String {
++        let accessed = source.startAccessingSecurityScopedResource()
++        defer { if accessed { source.stopAccessingSecurityScopedResource() } }
++        let original = source.lastPathComponent
++        var name = String(original.map { $0.isASCII && ($0.isLetter || $0.isNumber || ".-_".contains($0)) ? $0 : "_" })
++        if !name.lowercased().hasSuffix(".pdf") { name += ".pdf" }
++        var candidate = name
++        var suffix = 2
++        while FileManager.default.fileExists(atPath: url(forFileName: candidate).path) {
++            if FileManager.default.contentsEqual(atPath: url(forFileName: candidate).path, andPath: source.path) { return candidate }
++            let base = String(name.dropLast(4))
++            candidate = "\(base)-\(suffix).pdf"
++            suffix += 1
++        }
++        try FileManager.default.copyItem(at: source, to: url(forFileName: candidate))
++        return candidate
++    }
++
++    func url(forFileName name: String) -> URL { root.appendingPathComponent(name, isDirectory: false) }
++
++    func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: url(forFileName: name).path) }
++
++    func delete(_ name: String) { try? FileManager.default.removeItem(at: url(forFileName: name)) }
++}
+diff --git a/ios/PDFVoiceReader/PDFVoiceReaderApp.swift b/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+index 942092475a45240ae2f57858fae151a2c8370e12..2629a57ef703e06f67581749393d08f5d13da4b2
+--- a/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
++++ b/ios/PDFVoiceReader/PDFVoiceReaderApp.swift
+@@ -2,9 +2,10 @@
+ 
+ @main
+ struct PDFVoiceReaderApp: App {
++    @StateObject private var model = ReaderViewModel()
+     var body: some Scene {
+         WindowGroup {
+-            ContentView()
++            ContentView(model: model)
+         }
+     }
+ }
+diff --git a/ios/PDFVoiceReader/Speech/SpeechEngine.swift b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+index 965d38d72803ae1c120869c98400998a33a2d142..b945a640d663d749e1e56c893e17ea7d7a141015
+--- a/ios/PDFVoiceReader/Speech/SpeechEngine.swift
++++ b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+@@ -66,6 +66,16 @@
+         stopSpeech()
+     }
+ 
++    func restore(index: Int, offset: Int) {
++        if chunks.isEmpty { return }
++        stopSpeech()
++        currentIndex = clampIndex(index)
++        ended = false
++        playing = false
++        resumeOffset = offset
++        latestWordOffset = offset
++    }
++
+     func skip(toIndex index: Int) {
+         if chunks.isEmpty { return }
+         speak(index: clampIndex(index), offset: 0)
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+index ef3ab71cda4fab2ddcc9732936bf60f5a6f8c7a6..b11f9ea2dba8cbf29316bfe0ca03ace08b3e0571
+--- a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -1,7 +1,6 @@
+ import Combine
+ import Foundation
+ 
+-// All state is changed on the main thread only; background work hops back with DispatchQueue.main.
+ final class ReaderViewModel: ObservableObject {
+     let engine = SpeechEngine()
+     @Published var title = ""
+@@ -10,46 +9,62 @@
+     @Published var loading = false
+     @Published var errorMessage: String?
+     @Published var chunks = [Chunk]()
+-
++    @Published var library: [LibraryEntry]
+     private let audioSessionObserver: AudioSessionObserver
+     let sleepTimer = SleepTimer()
+     private var nowPlaying: NowPlayingController!
++    private let files: PdfFileStore
++    private let store: LibraryStore
+     private var extractionTask: Task<Void, Never>?
+     private var loadID = 0
+     private var started = false
++    private var pendingRestore: LibraryEntry?
++    private var currentFileName: String?
++    private var lastObservedIndex = 0
++    private var lastSavedAt = Date.distantPast
+     private var cancellables = Set<AnyCancellable>()
+ 
+-    init() {
++    init(store: LibraryStore = .appDefault(), files: PdfFileStore = .appDefault()) {
++        self.store = store
++        self.files = files
++        library = store.load()
+         audioSessionObserver = AudioSessionObserver(engine: engine)
+-        engine.objectWillChange
+-            .sink { [weak self] _ in
+-                self?.objectWillChange.send()
+-                DispatchQueue.main.async { self?.updateNowPlaying() }
++        engine.objectWillChange.sink { [weak self] _ in
++            self?.objectWillChange.send()
++            DispatchQueue.main.async {
++                guard let self else { return }
++                if self.engine.currentIndex != self.lastObservedIndex {
++                    self.lastObservedIndex = self.engine.currentIndex
++                    if Date().timeIntervalSince(self.lastSavedAt) >= 3 { self.savePosition() }
++                }
++                if !self.engine.playing && !self.chunks.isEmpty { self.savePosition() }
++                self.updateNowPlaying()
+             }
+-            .store(in: &cancellables)
+-        sleepTimer.objectWillChange
+-            .sink { [weak self] _ in self?.objectWillChange.send() }
+-            .store(in: &cancellables)
+-        nowPlaying = NowPlayingController(
+-            engine: engine,
+-            onNextPage: { [weak self] in self?.nextPage() },
+-            onPreviousPage: { [weak self] in self?.previousPage() }
+-        )
++        }.store(in: &cancellables)
++        sleepTimer.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
++        nowPlaying = NowPlayingController(engine: engine, onNextPage: { [weak self] in self?.nextPage() }, onPreviousPage: { [weak self] in self?.previousPage() })
+     }
+ 
+-    var currentPage: Int {
+-        chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0
+-    }
++    var currentPage: Int { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0 }
++    var currentText: String { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : "" }
+ 
+-    var currentText: String {
+-        chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : ""
++    func openExternal(url: URL) {
++        do {
++            let fileName = try files.importFile(from: url)
++            load(fileName: fileName, displayName: url.deletingPathExtension().lastPathComponent)
++        } catch { errorMessage = "Could not open this PDF" }
+     }
+ 
+-    func open(url: URL) {
++    func openEntry(_ entry: LibraryEntry) { load(fileName: entry.fileName, displayName: entry.name) }
++
++    private func load(fileName: String, displayName: String) {
++        if currentFileName == fileName && !loading && !chunks.isEmpty { return }
+         extractionTask?.cancel()
+         loadID += 1
+         let id = loadID
+-        title = url.deletingPathExtension().lastPathComponent
++        currentFileName = nil
++        pendingRestore = library.first { $0.fileName == fileName }
++        title = displayName
+         totalPages = 0
+         loadedPages = 0
+         loading = true
+@@ -58,98 +73,64 @@
+         started = false
+         engine.load([])
+         engine.setLoading(true)
++        currentFileName = fileName
+         updateNowPlaying()
+-        let accessed = url.startAccessingSecurityScopedResource()
++        let url = files.url(forFileName: fileName)
+         extractionTask = Task.detached { [weak self] in
+             var chunkCount = 0
+-            let error = PdfTextExtractor.extractPages(
+-                url: url,
+-                onTotal: { total in
+-                    DispatchQueue.main.async { self?.handleTotal(total, id: id) }
+-                },
+-                onPage: { page in
+-                    let pageChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: chunkCount)
+-                    chunkCount += pageChunks.count
+-                    DispatchQueue.main.async { self?.handlePage(page.number, chunks: pageChunks, id: id) }
+-                }
+-            )
+-            if accessed { url.stopAccessingSecurityScopedResource() }
++            let error = PdfTextExtractor.extractPages(url: url, onTotal: { total in DispatchQueue.main.async { self?.handleTotal(total, id: id) } }, onPage: { page in
++                let pageChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: chunkCount)
++                chunkCount += pageChunks.count
++                DispatchQueue.main.async { self?.handlePage(page.number, chunks: pageChunks, id: id) }
++            })
+             DispatchQueue.main.async { self?.handleFinished(error, id: id) }
+         }
+     }
+ 
+-    func togglePlay() {
+-        if engine.playing {
+-            engine.pause()
+-        } else {
+-            engine.play()
+-        }
+-    }
+-
+-    func nextPage() {
+-        engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex))
+-    }
+-
+-    func previousPage() {
+-        engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex))
+-    }
+-
+-    func setRate(_ value: Float) {
+-        engine.setRate(value)
+-    }
+-
+-    func voiceOptions() -> [VoiceOption] {
+-        VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier)
++    func savePosition() {
++        guard let fileName = currentFileName, !chunks.isEmpty, pendingRestore == nil else { return }
++        let index = min(max(engine.currentIndex, 0), chunks.count - 1)
++        let chunk = chunks[index]
++        let entry = LibraryEntry(fileName: fileName, name: title, chunkIndex: index, charOffset: engine.currentOffset(), page: chunk.page, totalPages: totalPages, lastOpened: Date().timeIntervalSince1970)
++        library = store.upsert(entry)
++        lastSavedAt = Date()
+     }
+ 
+-    func setVoice(_ identifier: String) {
+-        engine.setVoice(identifier)
+-    }
++    func togglePlay() { if engine.playing { engine.pause(); savePosition() } else { engine.play() } }
++    func nextPage() { engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex)) }
++    func previousPage() { engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex)) }
++    func setRate(_ value: Float) { engine.setRate(value) }
++    func voiceOptions() -> [VoiceOption] { VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier) }
++    func setVoice(_ identifier: String) { engine.setVoice(identifier) }
++    func startSleepTimer(minutes: Int) { sleepTimer.start(minutes: minutes) { [weak self] in self?.engine.pause(); self?.savePosition() } }
++    func cancelSleepTimer() { sleepTimer.cancel() }
++    var sleepTimerText: String? { guard let seconds = sleepTimer.remainingSeconds else { return nil }; return SleepTimerLabel.remaining(Int64(seconds) * 1000) }
+ 
+-    func startSleepTimer(minutes: Int) {
+-        sleepTimer.start(minutes: minutes) { [weak self] in
+-            self?.engine.pause()
+-        }
+-    }
+-
+-    func cancelSleepTimer() {
+-        sleepTimer.cancel()
+-    }
+-
+-    var sleepTimerText: String? {
+-        guard let seconds = sleepTimer.remainingSeconds else { return nil }
+-        return SleepTimerLabel.remaining(Int64(seconds) * 1000)
+-    }
+-
+-    private func updateNowPlaying() {
+-        nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing)
+-    }
+-
+-    private func handleTotal(_ total: Int, id: Int) {
+-        if id != loadID { return }
+-        totalPages = total
+-        updateNowPlaying()
+-    }
+-
++    private func updateNowPlaying() { nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing) }
++    private func handleTotal(_ total: Int, id: Int) { if id == loadID { totalPages = total; updateNowPlaying() } }
+     private func handlePage(_ number: Int, chunks pageChunks: [Chunk], id: Int) {
+         if id != loadID { return }
+         loadedPages = number
+         chunks += pageChunks
+         engine.append(pageChunks)
+-        if !started && !pageChunks.isEmpty {
++        if let saved = pendingRestore, chunks.count > saved.chunkIndex {
++            engine.restore(index: saved.chunkIndex, offset: saved.charOffset)
++            pendingRestore = nil
++            started = true
++            engine.play()
++        } else if pendingRestore == nil && !started && !pageChunks.isEmpty {
+             started = true
+             engine.play(fromIndex: 0)
+         }
+     }
+-
+     private func handleFinished(_ error: Error?, id: Int) {
+         if id != loadID { return }
+         loading = false
+         engine.setLoading(false)
+-        if let error = error {
+-            errorMessage = error.localizedDescription
+-        } else if chunks.isEmpty {
+-            errorMessage = "No readable text found. Scanned PDFs are not supported yet."
++        if pendingRestore != nil {
++            pendingRestore = nil
++            if !chunks.isEmpty && !started { started = true; engine.play(fromIndex: 0) }
+         }
++        if let error { errorMessage = error.localizedDescription } else if chunks.isEmpty { errorMessage = "No readable text found. Scanned PDFs are not supported yet." }
+     }
+ }
+diff --git a/ios/PDFVoiceReader/Views/LibraryView.swift b/ios/PDFVoiceReader/Views/LibraryView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3570af05ee1270a0f42c72d952fe00b78c3f6b36
+--- /dev/null
++++ b/ios/PDFVoiceReader/Views/LibraryView.swift
+@@ -0,0 +1,22 @@
++import SwiftUI
++import UniformTypeIdentifiers
++
++struct LibraryView: View {
++    @ObservedObject var model: ReaderViewModel
++    @Binding var showPlayer: Bool
++    @State private var showingImporter = false
++    var body: some View {
++        VStack(alignment: .leading, spacing: 12) {
++            Text("PDF Voice Reader").font(.largeTitle)
++            Button("Choose PDF") { showingImporter = true }.buttonStyle(.borderedProminent).controlSize(.large)
++            if !model.chunks.isEmpty { Button { showPlayer = true } label: { nowPlaying }.buttonStyle(.plain) }
++            Text("Recent files").font(.title2)
++            if model.library.isEmpty { Text("No files yet. Tap Choose PDF.") } else { List(model.library, id: \.fileName) { entry in Button { model.openEntry(entry); showPlayer = true } label: { entryRow(entry) } } }
++            Spacer()
++        }.padding().navigationTitle("").fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in
++            if case .success(let urls) = result, let url = urls.first { model.openExternal(url: url); showPlayer = true }
++        }
++    }
++    private var nowPlaying: some View { VStack(alignment: .leading) { Text("Now playing").font(.headline); Text(model.title); Text("Page \(model.currentPage) of \(model.totalPages)").font(.caption) }.frame(maxWidth: .infinity, alignment: .leading).padding().background(.thinMaterial).cornerRadius(10) }
++    private func entryRow(_ entry: LibraryEntry) -> some View { VStack(alignment: .leading) { Text(entry.name).lineLimit(2); Text("Page \(entry.page) of \(entry.totalPages)").font(.caption); ProgressView(value: entry.totalPages > 0 ? Double(entry.page) / Double(entry.totalPages) : 0) }.frame(minHeight: 72, alignment: .leading) }
++}
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+index d3996d2317f02098cc942afc9d2331f91d713b6d..bbbeb07ebdb2b23d03aa19d7342ca660ce5b67d3
+--- a/ios/PDFVoiceReader/Views/PlayerView.swift
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -1,15 +1,12 @@
+ import SwiftUI
+-import UniformTypeIdentifiers
+ 
+ struct PlayerView: View {
+     @ObservedObject var model: ReaderViewModel
+-    @State private var showingImporter = false
+ 
+     var body: some View {
+         VStack(spacing: 16) {
+             header
+             textArea
+-            openButton
+             controls
+             speedRow
+             voiceMenu
+@@ -17,11 +14,7 @@
+             errorText
+         }
+         .padding()
+-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in
+-            if case .success(let urls) = result, let url = urls.first {
+-                model.open(url: url)
+-            }
+-        }
++        .navigationTitle("")
+     }
+ 
+     private var header: some View {
+@@ -44,18 +37,7 @@
+                 .font(.system(size: 26))
+                 .frame(maxWidth: .infinity, alignment: .leading)
+                 .padding()
+-        }
+-    }
+-
+-    private var openButton: some View {
+-        Button {
+-            showingImporter = true
+-        } label: {
+-            Label("Open PDF", systemImage: "doc")
+-                .frame(maxWidth: .infinity)
+         }
+-        .buttonStyle(.borderedProminent)
+-        .controlSize(.large)
+     }
+ 
+     private var controls: some View {
+diff --git a/results/104-result.md b/results/104-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..198b0e8697c6e0d145880ad48b9a99c9eaab3ab5
+--- /dev/null
++++ b/results/104-result.md
+@@ -0,0 +1,28 @@
++# Result format
++
++- Task: 104 iOS library, saved position, open PDFs from other apps
++- Status: DONE_UNVERIFIED
++- Summary: Added app-local PDF importing, sanitized collision-safe filenames, JSON library persistence, recent-file UI, and saved-position resume handling. Wired external document URLs and the file importer through the library screen, removed direct PDF opening from the player, and added the requested XCTest coverage. iOS compilation and tests were not run because this Windows environment cannot compile Swift.
++- Files changed:
++  - ios/PDFVoiceReader/Library/LibraryEntry.swift
++  - ios/PDFVoiceReader/Library/PdfFileStore.swift
++  - ios/PDFVoiceReader/Library/LibraryStore.swift
++  - ios/PDFVoiceReader/Speech/SpeechEngine.swift
++  - ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
++  - ios/PDFVoiceReader/Views/LibraryView.swift
++  - ios/PDFVoiceReader/Views/PlayerView.swift
++  - ios/PDFVoiceReader/ContentView.swift
++  - ios/PDFVoiceReader/PDFVoiceReaderApp.swift
++  - ios/PDFVoiceReaderTests/LibraryTests.swift
++  - ios/PDFVoiceReaderTests/PdfFileStoreTests.swift
++  - ios/PDFVoiceReaderTests/LibraryStoreTests.swift
++- Commands run:
++  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/104-ios-library-position-open-in.md; Get-Content tasks/TEMPLATE.md` — read the required instructions and task.
++  - `Get-Content docs/plan.md; ...` — read the product plan, current iOS files, Android reference files, and Android library tests; output included the full requested source content.
++  - `Select-String -Path ios/PDFVoiceReader/**/*.swift,ios/PDFVoiceReaderTests/*.swift -Pattern 'open\(url|showingImporter' -SimpleMatch` — no matches.
++  - `git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader status --short` — showed the listed iOS files modified/new plus pre-existing repository changes; no Android files changed.
++  - `git diff --check` — could not run because Git rejected the repository ownership before the safe-directory override; no Swift build was attempted.
++- Acceptance checks:
++  - App builds on the cloud macOS workflow — NOT RUN HERE; owner must verify.
++  - All iOS tests pass on the cloud macOS workflow — NOT RUN HERE; owner must verify.
++- Questions or problems: No API uncertainty identified. Android guards ported: clear `currentFileName` before loading a new document, set `pendingRestore` by stored filename, restore only after enough chunks exist, fall back to chunk zero when the saved index is beyond the document, suppress saves while restoration is pending, clamp the saved index, and throttle index-triggered saves to three seconds. Pre-existing changes to `ios/project.yml`, `tasks/STATUS.md`, the task file, and `tasks/104.ready` were not modified.
+
+codex
+Implemented task 104 and wrote [results/104-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/104-result.md).
+
+Status: `DONE_UNVERIFIED` — iOS build/tests require the cloud macOS workflow.
+tokens used
+53,429
+Implemented task 104 and wrote [results/104-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/104-result.md).
+
+Status: `DONE_UNVERIFIED` — iOS build/tests require the cloud macOS workflow.
