@@ -12,3 +12,6 @@ Fixed:
 7. Code was written as long single lines with semicolons. Rewritten one statement per line.
 
 Not changed: the two test files and VoiceSettings.swift, PdfTextExtractor.swift (dense style but correct). The cloud build still has to confirm everything compiles.
+
+## Cloud build #3 (2026-11-27)
+App compiled. One failing test: `VoiceSettingsTests.testVoiceOptions` expected en-GB voices to be excluded for en-US, but the rule filters by language only (same as Android). Test expectation corrected to `["b","c","a"]` with labels `B (Premium)`, `C (Enhanced)`, `A`.
