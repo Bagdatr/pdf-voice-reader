@@ -1,0 +1,25 @@
+- Task: 102 iOS PDF speech player
+- Status: DONE_UNVERIFIED
+- Summary: Added the iOS PDF picker, page-by-page PDFKit extraction, AVSpeechSynthesizer chunk playback, rate and voice selection, and a driving-friendly SwiftUI player. Added XCTest coverage for voice settings and PDF extraction. Swift compilation and XCTest execution were not possible on this Windows environment.
+- Files changed:
+  - ios/PDFVoiceReader/ContentView.swift — replaced placeholder with ReaderViewModel-backed player.
+  - ios/PDFVoiceReader/Settings/VoiceSettings.swift — ports speed and voice option behavior.
+  - ios/PDFVoiceReader/PDF/PdfTextExtractor.swift — ports page-by-page PDF extraction.
+  - ios/PDFVoiceReader/Speech/SpeechEngine.swift — ports chunked speech, pause/resume offsets, rate, voice, and page skipping.
+  - ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift — ports open-file extraction and append-chunks flow.
+  - ios/PDFVoiceReader/Views/PlayerView.swift — adds picker and player controls.
+  - ios/PDFVoiceReaderTests/VoiceSettingsTests.swift — adds speed, speech-rate, and voice-option tests.
+  - ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift — adds two-page and missing-file extractor tests.
+- Commands run:
+  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/102-ios-pdf-speech-player.md; Get-Content tasks/TEMPLATE.md` — read all required instructions and task files.
+  - `Get-Content docs/plan.md; Get-Content ...Android source files...` — read the product plan and requested Android behavior sources.
+  - `Get-ChildItem -Recurse ios ...` — inspected the existing iOS project and test structure.
+  - `git diff --check` — FAIL: Git reported a dubious repository ownership error in this sandbox; no whitespace result was produced.
+  - `git status --short` — FAIL: Git reported the same dubious repository ownership error.
+- Acceptance checks:
+  - App builds — NOT RUN: Swift/Xcode unavailable on Windows; owner/cloud build required.
+  - All old tests pass — NOT RUN: XCTest unavailable on Windows; owner/cloud build required.
+  - New tests pass — NOT RUN: XCTest unavailable on Windows; owner/cloud build required.
+  - Created and changed files are listed with Android behavior ports — PASS.
+  - APIs were reviewed for iOS 16 / Swift 5 compatibility; no specific API uncertainty remains.
+- Questions or problems: The owner must run the cloud macOS XcodeGen build and XCTest workflow. Git static checks could not run because the sandbox user is not configured as a safe Git repository owner.

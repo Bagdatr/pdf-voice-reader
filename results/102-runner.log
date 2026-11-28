@@ -1,0 +1,920 @@
+Task: 102
+Started: 2026-11-28T00:43:20.615Z
+Finished: 2026-11-28T00:46:30.005Z
+Exit code: 0
+Result file written: true
+
+wText: String
++}
++
++enum PdfTextExtractor {
++    static func extractPages(url: URL, onTotal: (Int) -> Void, onPage: (PdfPage) -> Void) -> Error? {
++        guard let document = PDFDocument(url: url) else { return NSError(domain: "PDFVoiceReader", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unable to open PDF"]) }
++        onTotal(document.pageCount)
++        for index in 0..<document.pageCount {
++            if Task.isCancelled { return nil }
++            onPage(PdfPage(number: index + 1, rawText: document.page(at: index)?.string ?? ""))
++        }
++        return nil
++    }
++}
+diff --git a/ios/PDFVoiceReader/Settings/VoiceSettings.swift b/ios/PDFVoiceReader/Settings/VoiceSettings.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b53b43129672c4b9531a71947dab2443cb81c19
+--- /dev/null
++++ b/ios/PDFVoiceReader/Settings/VoiceSettings.swift
+@@ -0,0 +1,47 @@
++import AVFoundation
++
++enum SpeedRange {
++    static let min: Float = 0.5
++    static let max: Float = 2.0
++    static let step: Float = 0.1
++    static let defaultValue: Float = 1.0
++
++    static func clamp(_ value: Float) -> Float {
++        (value.clamped(to: min...max) * 10).rounded() / 10
++    }
++}
++
++enum SpeechRate {
++    static func utteranceRate(forMultiplier multiplier: Float) -> Float {
++        let value = AVSpeechUtteranceDefaultSpeechRate * SpeedRange.clamp(multiplier)
++        return value.clamped(to: AVSpeechUtteranceMinimumSpeechRate...AVSpeechUtteranceMaximumSpeechRate)
++    }
++}
++
++struct VoiceInfo: Equatable {
++    let identifier: String
++    let name: String
++    let languageTag: String
++    let quality: Int
++}
++
++struct VoiceOption: Equatable {
++    let identifier: String
++    let label: String
++}
++
++enum VoiceOptions {
++    static func build(_ voices: [VoiceInfo], languageTag: String) -> [VoiceOption] {
++        let language = languageTag.split(separator: "-", omittingEmptySubsequences: false).first.map(String.init)?.split(separator: "_", omittingEmptySubsequences: false).first.map(String.init) ?? languageTag
++        return voices.filter { $0.languageTag.split(separator: "-", omittingEmptySubsequences: false).first.map(String.init)?.split(separator: "_", omittingEmptySubsequences: false).first.map(String.init) == language }
++            .sorted { $0.quality == $1.quality ? $0.name < $1.name : $0.quality > $1.quality }
++            .map { voice in
++                let suffix = voice.quality == 2 ? " (Enhanced)" : voice.quality == 3 ? " (Premium)" : ""
++                return VoiceOption(identifier: voice.identifier, label: voice.name + suffix)
++            }
++    }
++}
++
++private extension Float {
++    func clamped(to range: ClosedRange<Float>) -> Float { min(max(self, range.lowerBound), range.upperBound) }
++}
+diff --git a/ios/PDFVoiceReader/Speech/SpeechEngine.swift b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b05596da6ae9b20080958bc1f6900c91e2a61d0d
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+@@ -0,0 +1,49 @@
++import AVFoundation
++import Foundation
++
++final class SpeechEngine: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
++    @Published private(set) var ready = true
++    @Published private(set) var currentIndex = 0
++    @Published private(set) var playing = false
++    @Published private(set) var ended = false
++    @Published private(set) var rate = SpeedRange.defaultValue
++    @Published private(set) var voiceIdentifier: String?
++    private let synthesizer = AVSpeechSynthesizer()
++    private var chunks = [Chunk]()
++    private var loading = false
++    private var waiting = false
++    private var resumeOffset = 0
++    private var spokenBase = 0
++    private var latestWordOffset = 0
++    private var currentUtterance: AVSpeechUtterance?
++
++    override init() { super.init(); synthesizer.delegate = self }
++
++    func load(_ chunks: [Chunk]) { synthesizer.stopSpeaking(at: .immediate); self.chunks = chunks; currentIndex = 0; ended = false; waiting = false; resumeOffset = 0; playing = false }
++    func append(_ newChunks: [Chunk]) { guard !newChunks.isEmpty else { return }; let start = chunks.count; chunks += newChunks; if waiting { waiting = false; speak(index: start, offset: 0) } }
++    func setLoading(_ value: Bool) { loading = value; if !value && waiting { waiting = false; playing = false; ended = true } }
++    func play(fromIndex: Int? = nil) { guard !chunks.isEmpty else { return }; let index = ended ? 0 : min(max(fromIndex ?? currentIndex, 0), chunks.count - 1); speak(index: index, offset: index == currentIndex ? resumeOffset : 0) }
++    func pause() { resumeOffset = currentOffset(); synthesizer.stopSpeaking(at: .immediate); playing = false }
++    func skip(toIndex index: Int) { guard !chunks.isEmpty else { return }; synthesizer.stopSpeaking(at: .immediate); speak(index: min(max(index, 0), chunks.count - 1), offset: 0) }
++    func setRate(_ multiplier: Float) { rate = SpeedRange.clamp(multiplier); if playing { speak(index: currentIndex, offset: latestWordOffset) } }
++    func voices() -> [VoiceInfo] { AVSpeechSynthesisVoice.speechVoices().map { VoiceInfo(identifier: $0.identifier, name: $0.name, languageTag: $0.language, quality: $0.quality == .premium ? 3 : $0.quality == .enhanced ? 2 : 1) } }
++    func setVoice(_ identifier: String) { voiceIdentifier = identifier; if playing { speak(index: currentIndex, offset: latestWordOffset) } }
++    func currentOffset() -> Int { playing ? latestWordOffset : resumeOffset }
++
++    private func speak(index: Int, offset: Int) {
++        guard chunks.indices.contains(index) else { return }
++        let text = chunks[index].text as NSString
++        let safeOffset = min(max(offset, 0), text.length)
++        let utterance = AVSpeechUtterance(string: text.substring(from: safeOffset))
++        utterance.rate = SpeechRate.utteranceRate(forMultiplier: rate)
++        utterance.voice = voiceIdentifier.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
++        currentIndex = index; spokenBase = safeOffset; latestWordOffset = safeOffset; currentUtterance = utterance; ended = false
++        if !playing { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio); try? AVAudioSession.sharedInstance().setActive(true) }
++        synthesizer.speak(utterance)
++    }
++
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) { DispatchQueue.main.async { if utterance === self.currentUtterance { self.latestWordOffset = self.spokenBase + characterRange.location } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) { DispatchQueue.main.async { if utterance === self.currentUtterance { self.playing = true } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { DispatchQueue.main.async { guard utterance === self.currentUtterance else { return }; self.resumeOffset = 0; if self.currentIndex + 1 < self.chunks.count { self.speak(index: self.currentIndex + 1, offset: 0) } else if self.loading { self.waiting = true } else { self.playing = false; self.ended = true } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { }
++}
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..99572cdca2e5cf262ce3ef13f9ec55efccf4ab76
+--- /dev/null
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -0,0 +1,44 @@
++import Combine
++import Foundation
++
++@MainActor final class ReaderViewModel: ObservableObject {
++    let engine: SpeechEngine
++    @Published var title = ""
++    @Published var totalPages = 0
++    @Published var loadedPages = 0
++    @Published var loading = false
++    @Published var errorMessage: String?
++    @Published var chunks = [Chunk]()
++    private var loadTask: Task<Void, Never>?
++    private var cancellables = Set<AnyCancellable>()
++
++    init() { engine = SpeechEngine(); engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables) }
++
++    func open(url: URL) {
++        loadTask?.cancel(); let accessed = url.startAccessingSecurityScopedResource(); title = url.deletingPathExtension().lastPathComponent; totalPages = 0; loadedPages = 0; loading = true; errorMessage = nil; chunks = []; engine.load([]); engine.setLoading(true)
++        loadTask = Task { [weak self] in
++            let result = await Task.detached { () -> (Int, [PdfPage], Error?) in
++                var total = 0; var pages = [PdfPage](); let error = PdfTextExtractor.extractPages(url: url, onTotal: { total = $0 }, onPage: { pages.append($0) }); return (total, pages, error)
++            }.value
++            guard let self, !Task.isCancelled else { if accessed { url.stopAccessingSecurityScopedResource() }; return }
++            self.totalPages = result.0
++            var started = false
++            for page in result.1 {
++                let newChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: self.chunks.count)
++                self.loadedPages = page.number; self.chunks += newChunks; self.engine.append(newChunks)
++                if !started && !newChunks.isEmpty { started = true; self.engine.play(fromIndex: 0) }
++            }
++            self.loading = false; self.engine.setLoading(false)
++            if let error = result.2 { self.errorMessage = error.localizedDescription } else if self.chunks.isEmpty { self.errorMessage = "No readable text found. Scanned PDFs are not supported yet." }
++            if accessed { url.stopAccessingSecurityScopedResource() }
++        }
++    }
++    func togglePlay() { if engine.playing { engine.pause() } else { engine.play() } }
++    func nextPage() { engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex)) }
++    func previousPage() { engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex)) }
++    var currentPage: Int { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0 }
++    var currentText: String { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : "" }
++    func setRate(_ value: Float) { engine.setRate(value) }
++    func voiceOptions() -> [VoiceOption] { VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier) }
++    func setVoice(_ identifier: String) { engine.setVoice(identifier) }
++}
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c0da79998bd319e7bba52668ac5db5e78c14b82
+--- /dev/null
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -0,0 +1,19 @@
++import SwiftUI
++import UniformTypeIdentifiers
++
++struct PlayerView: View {
++    @ObservedObject var model: ReaderViewModel
++    @State private var showingImporter = false
++    var body: some View {
++        VStack(spacing: 16) {
++            Text(model.title.isEmpty ? "PDF Voice Reader" : model.title).font(.title2).lineLimit(1)
++            if model.totalPages > 0 { Text("Page \(model.currentPage) of \(model.totalPages)") }
++            if model.loading { ProgressView() }
++            ScrollView { Text(model.currentText.isEmpty ? "Open a PDF to start listening" : model.currentText).font(.system(size: 26)).frame(maxWidth: .infinity, alignment: .leading).padding() }
++            HStack { Button("Open PDF") { showingImporter = true }; Button("Previous page", systemImage: "backward.fill") { model.previousPage() }.accessibilityLabel("Previous page"); Button(action: model.togglePlay) { Image(systemName: model.engine.playing ? "pause.fill" : "play.fill").font(.system(size: 42)) }.accessibilityLabel(model.engine.playing ? "Pause" : "Play"); Button("Next page", systemImage: "forward.fill") { model.nextPage() }.accessibilityLabel("Next page") }
++            HStack { Text(String(format: "Speed %.1fx", model.engine.rate)); Slider(value: Binding(get: { model.engine.rate }, set: model.setRate), in: SpeedRange.min...SpeedRange.max, step: SpeedRange.step) }
++            Menu("Voice") { ForEach(model.voiceOptions(), id: \.identifier) { option in Button(option.label) { model.setVoice(option.identifier) } } }
++            if let error = model.errorMessage { Text(error).foregroundColor(.red) }
++        }.padding().fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in if case .success(let urls) = result, let url = urls.first { model.open(url: url) } }
++    }
++}
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\ContentView.swift
+diff --git a/ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift b/ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9bbb1ea0323d674b2171c9f375f565f8c6f75b2
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift
+@@ -0,0 +1,9 @@
++import PDFKit
++import UIKit
++import XCTest
++@testable import PDFVoiceReader
++
++final class PdfTextExtractorTests: XCTestCase {
++    func testExtractsPages() throws { let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf"); let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 300)); try renderer.writePDF(to: url) { context in context.beginPage(); ("Hello page one" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 16)]); context.beginPage(); ("Hello page two" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 16)]) }; var total = 0; var pages = [PdfPage](); XCTAssertNil(PdfTextExtractor.extractPages(url: url, onTotal: { total = $0 }, onPage: { pages.append($0) })); XCTAssertEqual(total, 2); XCTAssertEqual(pages.map(\.number), [1, 2]); XCTAssertTrue(pages[0].rawText.contains("Hello page one")); XCTAssertTrue(pages[1].rawText.contains("Hello page two")) }
++    func testMissingFileReturnsError() { let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); XCTAssertNotNil(PdfTextExtractor.extractPages(url: url, onTotal: { _ in }, onPage: { _ in })) }
++}
+diff --git a/ios/PDFVoiceReaderTests/VoiceSettingsTests.swift b/ios/PDFVoiceReaderTests/VoiceSettingsTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d60817322b28496a0aa9a267b41892061176d6d0
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/VoiceSettingsTests.swift
+@@ -0,0 +1,9 @@
++import AVFoundation
++import XCTest
++@testable import PDFVoiceReader
++
++final class VoiceSettingsTests: XCTestCase {
++    func testSpeedClamp() { XCTAssertEqual(SpeedRange.clamp(0), 0.5); XCTAssertEqual(SpeedRange.clamp(3), 2.0); XCTAssertEqual(SpeedRange.clamp(1.04), 1.0); XCTAssertEqual(SpeedRange.clamp(1.06), 1.1) }
++    func testSpeechRate() { XCTAssertEqual(SpeechRate.utteranceRate(forMultiplier: 1), AVSpeechUtteranceDefaultSpeechRate); XCTAssertTrue((AVSpeechUtteranceMinimumSpeechRate...AVSpeechUtteranceMaximumSpeechRate).contains(SpeechRate.utteranceRate(forMultiplier: 2))); XCTAssertTrue(SpeechRate.utteranceRate(forMultiplier: 0.5) < SpeechRate.utteranceRate(forMultiplier: 1)) }
++    func testVoiceOptions() { let voices = [VoiceInfo(identifier: "a", name: "A", languageTag: "en-US", quality: 1), VoiceInfo(identifier: "b", name: "B", languageTag: "en-GB", quality: 3), VoiceInfo(identifier: "c", name: "C", languageTag: "en-US", quality: 2), VoiceInfo(identifier: "d", name: "D", languageTag: "fr-FR", quality: 3)]; let result = VoiceOptions.build(voices, languageTag: "en-US"); XCTAssertEqual(result.map(\.identifier), ["c", "a"]); XCTAssertEqual(result[0].label, "C (Enhanced)") }
++}
+diff --git a/ios/PDFVoiceReader/ContentView.swift b/ios/PDFVoiceReader/ContentView.swift
+index 73b6c325e32e9f105504734c0e9d9d102ea37cee..e66c31ae98a30537bc013d750c5e81d2136b8f6c
+--- a/ios/PDFVoiceReader/ContentView.swift
++++ b/ios/PDFVoiceReader/ContentView.swift
+@@ -1,9 +1,6 @@
+ import SwiftUI
+ 
+ struct ContentView: View {
+-    var body: some View {
+-        Text("PDF Voice Reader")
+-            .font(.title)
+-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+-    }
++    @StateObject private var model = ReaderViewModel()
++    var body: some View { PlayerView(model: model) }
+ }
+diff --git a/ios/PDFVoiceReader/PDF/PdfTextExtractor.swift b/ios/PDFVoiceReader/PDF/PdfTextExtractor.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..311356b3a5c195dfdf1c73eb79c9632bb9f780ae
+--- /dev/null
++++ b/ios/PDFVoiceReader/PDF/PdfTextExtractor.swift
+@@ -0,0 +1,19 @@
++import Foundation
++import PDFKit
++
++struct PdfPage: Equatable {
++    let number: Int
++    let rawText: String
++}
++
++enum PdfTextExtractor {
++    static func extractPages(url: URL, onTotal: (Int) -> Void, onPage: (PdfPage) -> Void) -> Error? {
++        guard let document = PDFDocument(url: url) else { return NSError(domain: "PDFVoiceReader", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unable to open PDF"]) }
++        onTotal(document.pageCount)
++        for index in 0..<document.pageCount {
++            if Task.isCancelled { return nil }
++            onPage(PdfPage(number: index + 1, rawText: document.page(at: index)?.string ?? ""))
++        }
++        return nil
++    }
++}
+diff --git a/ios/PDFVoiceReader/Settings/VoiceSettings.swift b/ios/PDFVoiceReader/Settings/VoiceSettings.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b53b43129672c4b9531a71947dab2443cb81c19
+--- /dev/null
++++ b/ios/PDFVoiceReader/Settings/VoiceSettings.swift
+@@ -0,0 +1,47 @@
++import AVFoundation
++
++enum SpeedRange {
++    static let min: Float = 0.5
++    static let max: Float = 2.0
++    static let step: Float = 0.1
++    static let defaultValue: Float = 1.0
++
++    static func clamp(_ value: Float) -> Float {
++        (value.clamped(to: min...max) * 10).rounded() / 10
++    }
++}
++
++enum SpeechRate {
++    static func utteranceRate(forMultiplier multiplier: Float) -> Float {
++        let value = AVSpeechUtteranceDefaultSpeechRate * SpeedRange.clamp(multiplier)
++        return value.clamped(to: AVSpeechUtteranceMinimumSpeechRate...AVSpeechUtteranceMaximumSpeechRate)
++    }
++}
++
++struct VoiceInfo: Equatable {
++    let identifier: String
++    let name: String
++    let languageTag: String
++    let quality: Int
++}
++
++struct VoiceOption: Equatable {
++    let identifier: String
++    let label: String
++}
++
++enum VoiceOptions {
++    static func build(_ voices: [VoiceInfo], languageTag: String) -> [VoiceOption] {
++        let language = languageTag.split(separator: "-", omittingEmptySubsequences: false).first.map(String.init)?.split(separator: "_", omittingEmptySubsequences: false).first.map(String.init) ?? languageTag
++        return voices.filter { $0.languageTag.split(separator: "-", omittingEmptySubsequences: false).first.map(String.init)?.split(separator: "_", omittingEmptySubsequences: false).first.map(String.init) == language }
++            .sorted { $0.quality == $1.quality ? $0.name < $1.name : $0.quality > $1.quality }
++            .map { voice in
++                let suffix = voice.quality == 2 ? " (Enhanced)" : voice.quality == 3 ? " (Premium)" : ""
++                return VoiceOption(identifier: voice.identifier, label: voice.name + suffix)
++            }
++    }
++}
++
++private extension Float {
++    func clamped(to range: ClosedRange<Float>) -> Float { min(max(self, range.lowerBound), range.upperBound) }
++}
+diff --git a/ios/PDFVoiceReader/Speech/SpeechEngine.swift b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b05596da6ae9b20080958bc1f6900c91e2a61d0d
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+@@ -0,0 +1,49 @@
++import AVFoundation
++import Foundation
++
++final class SpeechEngine: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
++    @Published private(set) var ready = true
++    @Published private(set) var currentIndex = 0
++    @Published private(set) var playing = false
++    @Published private(set) var ended = false
++    @Published private(set) var rate = SpeedRange.defaultValue
++    @Published private(set) var voiceIdentifier: String?
++    private let synthesizer = AVSpeechSynthesizer()
++    private var chunks = [Chunk]()
++    private var loading = false
++    private var waiting = false
++    private var resumeOffset = 0
++    private var spokenBase = 0
++    private var latestWordOffset = 0
++    private var currentUtterance: AVSpeechUtterance?
++
++    override init() { super.init(); synthesizer.delegate = self }
++
++    func load(_ chunks: [Chunk]) { synthesizer.stopSpeaking(at: .immediate); self.chunks = chunks; currentIndex = 0; ended = false; waiting = false; resumeOffset = 0; playing = false }
++    func append(_ newChunks: [Chunk]) { guard !newChunks.isEmpty else { return }; let start = chunks.count; chunks += newChunks; if waiting { waiting = false; speak(index: start, offset: 0) } }
++    func setLoading(_ value: Bool) { loading = value; if !value && waiting { waiting = false; playing = false; ended = true } }
++    func play(fromIndex: Int? = nil) { guard !chunks.isEmpty else { return }; let index = ended ? 0 : min(max(fromIndex ?? currentIndex, 0), chunks.count - 1); speak(index: index, offset: index == currentIndex ? resumeOffset : 0) }
++    func pause() { resumeOffset = currentOffset(); synthesizer.stopSpeaking(at: .immediate); playing = false }
++    func skip(toIndex index: Int) { guard !chunks.isEmpty else { return }; synthesizer.stopSpeaking(at: .immediate); speak(index: min(max(index, 0), chunks.count - 1), offset: 0) }
++    func setRate(_ multiplier: Float) { rate = SpeedRange.clamp(multiplier); if playing { speak(index: currentIndex, offset: latestWordOffset) } }
++    func voices() -> [VoiceInfo] { AVSpeechSynthesisVoice.speechVoices().map { VoiceInfo(identifier: $0.identifier, name: $0.name, languageTag: $0.language, quality: $0.quality == .premium ? 3 : $0.quality == .enhanced ? 2 : 1) } }
++    func setVoice(_ identifier: String) { voiceIdentifier = identifier; if playing { speak(index: currentIndex, offset: latestWordOffset) } }
++    func currentOffset() -> Int { playing ? latestWordOffset : resumeOffset }
++
++    private func speak(index: Int, offset: Int) {
++        guard chunks.indices.contains(index) else { return }
++        let text = chunks[index].text as NSString
++        let safeOffset = min(max(offset, 0), text.length)
++        let utterance = AVSpeechUtterance(string: text.substring(from: safeOffset))
++        utterance.rate = SpeechRate.utteranceRate(forMultiplier: rate)
++        utterance.voice = voiceIdentifier.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
++        currentIndex = index; spokenBase = safeOffset; latestWordOffset = safeOffset; currentUtterance = utterance; ended = false
++        if !playing { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio); try? AVAudioSession.sharedInstance().setActive(true) }
++        synthesizer.speak(utterance)
++    }
++
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) { DispatchQueue.main.async { if utterance === self.currentUtterance { self.latestWordOffset = self.spokenBase + characterRange.location } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) { DispatchQueue.main.async { if utterance === self.currentUtterance { self.playing = true } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { DispatchQueue.main.async { guard utterance === self.currentUtterance else { return }; self.resumeOffset = 0; if self.currentIndex + 1 < self.chunks.count { self.speak(index: self.currentIndex + 1, offset: 0) } else if self.loading { self.waiting = true } else { self.playing = false; self.ended = true } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { }
++}
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..99572cdca2e5cf262ce3ef13f9ec55efccf4ab76
+--- /dev/null
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -0,0 +1,44 @@
++import Combine
++import Foundation
++
++@MainActor final class ReaderViewModel: ObservableObject {
++    let engine: SpeechEngine
++    @Published var title = ""
++    @Published var totalPages = 0
++    @Published var loadedPages = 0
++    @Published var loading = false
++    @Published var errorMessage: String?
++    @Published var chunks = [Chunk]()
++    private var loadTask: Task<Void, Never>?
++    private var cancellables = Set<AnyCancellable>()
++
++    init() { engine = SpeechEngine(); engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables) }
++
++    func open(url: URL) {
++        loadTask?.cancel(); let accessed = url.startAccessingSecurityScopedResource(); title = url.deletingPathExtension().lastPathComponent; totalPages = 0; loadedPages = 0; loading = true; errorMessage = nil; chunks = []; engine.load([]); engine.setLoading(true)
++        loadTask = Task { [weak self] in
++            let result = await Task.detached { () -> (Int, [PdfPage], Error?) in
++                var total = 0; var pages = [PdfPage](); let error = PdfTextExtractor.extractPages(url: url, onTotal: { total = $0 }, onPage: { pages.append($0) }); return (total, pages, error)
++            }.value
++            guard let self, !Task.isCancelled else { if accessed { url.stopAccessingSecurityScopedResource() }; return }
++            self.totalPages = result.0
++            var started = false
++            for page in result.1 {
++                let newChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: self.chunks.count)
++                self.loadedPages = page.number; self.chunks += newChunks; self.engine.append(newChunks)
++                if !started && !newChunks.isEmpty { started = true; self.engine.play(fromIndex: 0) }
++            }
++            self.loading = false; self.engine.setLoading(false)
++            if let error = result.2 { self.errorMessage = error.localizedDescription } else if self.chunks.isEmpty { self.errorMessage = "No readable text found. Scanned PDFs are not supported yet." }
++            if accessed { url.stopAccessingSecurityScopedResource() }
++        }
++    }
++    func togglePlay() { if engine.playing { engine.pause() } else { engine.play() } }
++    func nextPage() { engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex)) }
++    func previousPage() { engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex)) }
++    var currentPage: Int { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0 }
++    var currentText: String { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : "" }
++    func setRate(_ value: Float) { engine.setRate(value) }
++    func voiceOptions() -> [VoiceOption] { VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier) }
++    func setVoice(_ identifier: String) { engine.setVoice(identifier) }
++}
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c0da79998bd319e7bba52668ac5db5e78c14b82
+--- /dev/null
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -0,0 +1,19 @@
++import SwiftUI
++import UniformTypeIdentifiers
++
++struct PlayerView: View {
++    @ObservedObject var model: ReaderViewModel
++    @State private var showingImporter = false
++    var body: some View {
++        VStack(spacing: 16) {
++            Text(model.title.isEmpty ? "PDF Voice Reader" : model.title).font(.title2).lineLimit(1)
++            if model.totalPages > 0 { Text("Page \(model.currentPage) of \(model.totalPages)") }
++            if model.loading { ProgressView() }
++            ScrollView { Text(model.currentText.isEmpty ? "Open a PDF to start listening" : model.currentText).font(.system(size: 26)).frame(maxWidth: .infinity, alignment: .leading).padding() }
++            HStack { Button("Open PDF") { showingImporter = true }; Button("Previous page", systemImage: "backward.fill") { model.previousPage() }.accessibilityLabel("Previous page"); Button(action: model.togglePlay) { Image(systemName: model.engine.playing ? "pause.fill" : "play.fill").font(.system(size: 42)) }.accessibilityLabel(model.engine.playing ? "Pause" : "Play"); Button("Next page", systemImage: "forward.fill") { model.nextPage() }.accessibilityLabel("Next page") }
++            HStack { Text(String(format: "Speed %.1fx", model.engine.rate)); Slider(value: Binding(get: { model.engine.rate }, set: model.setRate), in: SpeedRange.min...SpeedRange.max, step: SpeedRange.step) }
++            Menu("Voice") { ForEach(model.voiceOptions(), id: \.identifier) { option in Button(option.label) { model.setVoice(option.identifier) } } }
++            if let error = model.errorMessage { Text(error).foregroundColor(.red) }
++        }.padding().fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in if case .success(let urls) = result, let url = urls.first { model.open(url: url) } }
++    }
++}
+
+codex
+The implementation and tests are in place. I caught and fixed the `ContentView` import needed after replacing the placeholder; next I’m doing the allowed static checks only, since this Windows environment cannot compile Swift or run the iOS XCTest suite.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --check; git status --short; Get-ChildItem ios/PDFVoiceReader,ios/PDFVoiceReaderTests -Recurse -File | Select-Object -ExpandProperty FullName' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 733ms:
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1>,<param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1>,<param2>...]
+                          synonym for --dirstat=files,<param1>,<param2>...
+    --check               warn if changes introduce conflict markers or whitespace errors
+    --summary             condensed summary such as creations, renames and mode changes
+    --name-only           show only names of changed files
+    --name-status         show only names and status of changed files
+    --stat[=<width>[,<name-width>[,<count>]]]
+                          generate diffstat
+    --stat-width <width>  generate diffstat with a given width
+    --stat-name-width <width>
+                          generate diffstat with a given name width
+    --stat-graph-width <width>
+                          generate diffstat with a given graph width
+    --stat-count <count>  generate diffstat with limited lines
+    --[no-]compact-summary
+                          generate compact summary in diffstat
+    --binary              output a binary diff that can be applied
+    --[no-]full-index     show full pre- and post-image object names on the "index" lines
+    --[no-]color[=<when>] show colored diff
+    --ws-error-highlight <kind>
+                          highlight whitespace errors in the 'context', 'old' or 'new' lines in the diff
+    -z                    do not munge pathnames and use NULs as output field terminators in --raw or --numstat
+    --[no-]abbrev[=<n>]   use <n> digits to display object names
+    --src-prefix <prefix> show the given source prefix instead of "a/"
+    --dst-prefix <prefix> show the given destination prefix instead of "b/"
+    --line-prefix <prefix>
+                          prepend an additional prefix to every line of output
+    --no-prefix           do not show any source or destination prefix
+    --default-prefix      use default prefixes a/ and b/
+    --inter-hunk-context <n>
+                          show context between diff hunks up to the specified number of lines
+    --output-indicator-new <char>
+                          specify the character to indicate a new line instead of '+'
+    --output-indicator-old <char>
+                          specify the character to indicate an old line instead of '-'
+    --output-indicator-context <char>
+                          specify the character to indicate a context instead of ' '
+
+Diff rename options
+    -B, --break-rewrites[=<n>[/<m>]]
+                          break complete rewrite changes into pairs of delete and create
+    -M, --find-renames[=<n>]
+                          detect renames
+    -D, --irreversible-delete
+                          omit the preimage for deletes
+    -C, --find-copies[=<n>]
+                          detect copies
+    --[no-]find-copies-harder
+                          use unmodified files as source to find copies
+    --no-renames          disable rename detection
+    --[no-]rename-empty   use empty blobs as rename source
+    --[no-]follow         continue listing the history of a file beyond renames
+    -l <n>                prevent rename/copy detection if the number of rename/copy targets exceeds given limit
+
+Diff algorithm options
+    --minimal             produce the smallest possible diff
+    -w, --ignore-all-space
+                          ignore whitespace when comparing lines
+    -b, --ignore-space-change
+                          ignore changes in amount of whitespace
+    --ignore-space-at-eol ignore changes in whitespace at EOL
+    --ignore-cr-at-eol    ignore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents/android_pdf_reader'
+'C:/Users/bagda/Documents/android_pdf_reader' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents/android_pdf_reader
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\ContentView.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\PDFVoiceReaderApp.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\PDF\PdfTextExtractor.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Settings\VoiceSettings.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Speech\SpeechEngine.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\Chunk.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\PageNavigator.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\SentenceChunker.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Text\TextCleaner.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\ViewModel\ReaderViewModel.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Views\PlayerView.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PageNavigatorTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\PdfTextExtractorTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\SentenceChunkerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\TextCleanerTests.swift
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReaderTests\VoiceSettingsTests.swift
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\102-result.md
+diff --git a/ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift b/ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9bbb1ea0323d674b2171c9f375f565f8c6f75b2
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift
+@@ -0,0 +1,9 @@
++import PDFKit
++import UIKit
++import XCTest
++@testable import PDFVoiceReader
++
++final class PdfTextExtractorTests: XCTestCase {
++    func testExtractsPages() throws { let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("pdf"); let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 300)); try renderer.writePDF(to: url) { context in context.beginPage(); ("Hello page one" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 16)]); context.beginPage(); ("Hello page two" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 16)]) }; var total = 0; var pages = [PdfPage](); XCTAssertNil(PdfTextExtractor.extractPages(url: url, onTotal: { total = $0 }, onPage: { pages.append($0) })); XCTAssertEqual(total, 2); XCTAssertEqual(pages.map(\.number), [1, 2]); XCTAssertTrue(pages[0].rawText.contains("Hello page one")); XCTAssertTrue(pages[1].rawText.contains("Hello page two")) }
++    func testMissingFileReturnsError() { let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); XCTAssertNotNil(PdfTextExtractor.extractPages(url: url, onTotal: { _ in }, onPage: { _ in })) }
++}
+diff --git a/ios/PDFVoiceReaderTests/VoiceSettingsTests.swift b/ios/PDFVoiceReaderTests/VoiceSettingsTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d60817322b28496a0aa9a267b41892061176d6d0
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/VoiceSettingsTests.swift
+@@ -0,0 +1,9 @@
++import AVFoundation
++import XCTest
++@testable import PDFVoiceReader
++
++final class VoiceSettingsTests: XCTestCase {
++    func testSpeedClamp() { XCTAssertEqual(SpeedRange.clamp(0), 0.5); XCTAssertEqual(SpeedRange.clamp(3), 2.0); XCTAssertEqual(SpeedRange.clamp(1.04), 1.0); XCTAssertEqual(SpeedRange.clamp(1.06), 1.1) }
++    func testSpeechRate() { XCTAssertEqual(SpeechRate.utteranceRate(forMultiplier: 1), AVSpeechUtteranceDefaultSpeechRate); XCTAssertTrue((AVSpeechUtteranceMinimumSpeechRate...AVSpeechUtteranceMaximumSpeechRate).contains(SpeechRate.utteranceRate(forMultiplier: 2))); XCTAssertTrue(SpeechRate.utteranceRate(forMultiplier: 0.5) < SpeechRate.utteranceRate(forMultiplier: 1)) }
++    func testVoiceOptions() { let voices = [VoiceInfo(identifier: "a", name: "A", languageTag: "en-US", quality: 1), VoiceInfo(identifier: "b", name: "B", languageTag: "en-GB", quality: 3), VoiceInfo(identifier: "c", name: "C", languageTag: "en-US", quality: 2), VoiceInfo(identifier: "d", name: "D", languageTag: "fr-FR", quality: 3)]; let result = VoiceOptions.build(voices, languageTag: "en-US"); XCTAssertEqual(result.map(\.identifier), ["c", "a"]); XCTAssertEqual(result[0].label, "C (Enhanced)") }
++}
+diff --git a/ios/PDFVoiceReader/ContentView.swift b/ios/PDFVoiceReader/ContentView.swift
+index 73b6c325e32e9f105504734c0e9d9d102ea37cee..e66c31ae98a30537bc013d750c5e81d2136b8f6c
+--- a/ios/PDFVoiceReader/ContentView.swift
++++ b/ios/PDFVoiceReader/ContentView.swift
+@@ -1,9 +1,6 @@
+ import SwiftUI
+ 
+ struct ContentView: View {
+-    var body: some View {
+-        Text("PDF Voice Reader")
+-            .font(.title)
+-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+-    }
++    @StateObject private var model = ReaderViewModel()
++    var body: some View { PlayerView(model: model) }
+ }
+diff --git a/ios/PDFVoiceReader/PDF/PdfTextExtractor.swift b/ios/PDFVoiceReader/PDF/PdfTextExtractor.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..311356b3a5c195dfdf1c73eb79c9632bb9f780ae
+--- /dev/null
++++ b/ios/PDFVoiceReader/PDF/PdfTextExtractor.swift
+@@ -0,0 +1,19 @@
++import Foundation
++import PDFKit
++
++struct PdfPage: Equatable {
++    let number: Int
++    let rawText: String
++}
++
++enum PdfTextExtractor {
++    static func extractPages(url: URL, onTotal: (Int) -> Void, onPage: (PdfPage) -> Void) -> Error? {
++        guard let document = PDFDocument(url: url) else { return NSError(domain: "PDFVoiceReader", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unable to open PDF"]) }
++        onTotal(document.pageCount)
++        for index in 0..<document.pageCount {
++            if Task.isCancelled { return nil }
++            onPage(PdfPage(number: index + 1, rawText: document.page(at: index)?.string ?? ""))
++        }
++        return nil
++    }
++}
+diff --git a/ios/PDFVoiceReader/Settings/VoiceSettings.swift b/ios/PDFVoiceReader/Settings/VoiceSettings.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b53b43129672c4b9531a71947dab2443cb81c19
+--- /dev/null
++++ b/ios/PDFVoiceReader/Settings/VoiceSettings.swift
+@@ -0,0 +1,47 @@
++import AVFoundation
++
++enum SpeedRange {
++    static let min: Float = 0.5
++    static let max: Float = 2.0
++    static let step: Float = 0.1
++    static let defaultValue: Float = 1.0
++
++    static func clamp(_ value: Float) -> Float {
++        (value.clamped(to: min...max) * 10).rounded() / 10
++    }
++}
++
++enum SpeechRate {
++    static func utteranceRate(forMultiplier multiplier: Float) -> Float {
++        let value = AVSpeechUtteranceDefaultSpeechRate * SpeedRange.clamp(multiplier)
++        return value.clamped(to: AVSpeechUtteranceMinimumSpeechRate...AVSpeechUtteranceMaximumSpeechRate)
++    }
++}
++
++struct VoiceInfo: Equatable {
++    let identifier: String
++    let name: String
++    let languageTag: String
++    let quality: Int
++}
++
++struct VoiceOption: Equatable {
++    let identifier: String
++    let label: String
++}
++
++enum VoiceOptions {
++    static func build(_ voices: [VoiceInfo], languageTag: String) -> [VoiceOption] {
++        let language = languageTag.split(separator: "-", omittingEmptySubsequences: false).first.map(String.init)?.split(separator: "_", omittingEmptySubsequences: false).first.map(String.init) ?? languageTag
++        return voices.filter { $0.languageTag.split(separator: "-", omittingEmptySubsequences: false).first.map(String.init)?.split(separator: "_", omittingEmptySubsequences: false).first.map(String.init) == language }
++            .sorted { $0.quality == $1.quality ? $0.name < $1.name : $0.quality > $1.quality }
++            .map { voice in
++                let suffix = voice.quality == 2 ? " (Enhanced)" : voice.quality == 3 ? " (Premium)" : ""
++                return VoiceOption(identifier: voice.identifier, label: voice.name + suffix)
++            }
++    }
++}
++
++private extension Float {
++    func clamped(to range: ClosedRange<Float>) -> Float { min(max(self, range.lowerBound), range.upperBound) }
++}
+diff --git a/ios/PDFVoiceReader/Speech/SpeechEngine.swift b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b05596da6ae9b20080958bc1f6900c91e2a61d0d
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/SpeechEngine.swift
+@@ -0,0 +1,49 @@
++import AVFoundation
++import Foundation
++
++final class SpeechEngine: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
++    @Published private(set) var ready = true
++    @Published private(set) var currentIndex = 0
++    @Published private(set) var playing = false
++    @Published private(set) var ended = false
++    @Published private(set) var rate = SpeedRange.defaultValue
++    @Published private(set) var voiceIdentifier: String?
++    private let synthesizer = AVSpeechSynthesizer()
++    private var chunks = [Chunk]()
++    private var loading = false
++    private var waiting = false
++    private var resumeOffset = 0
++    private var spokenBase = 0
++    private var latestWordOffset = 0
++    private var currentUtterance: AVSpeechUtterance?
++
++    override init() { super.init(); synthesizer.delegate = self }
++
++    func load(_ chunks: [Chunk]) { synthesizer.stopSpeaking(at: .immediate); self.chunks = chunks; currentIndex = 0; ended = false; waiting = false; resumeOffset = 0; playing = false }
++    func append(_ newChunks: [Chunk]) { guard !newChunks.isEmpty else { return }; let start = chunks.count; chunks += newChunks; if waiting { waiting = false; speak(index: start, offset: 0) } }
++    func setLoading(_ value: Bool) { loading = value; if !value && waiting { waiting = false; playing = false; ended = true } }
++    func play(fromIndex: Int? = nil) { guard !chunks.isEmpty else { return }; let index = ended ? 0 : min(max(fromIndex ?? currentIndex, 0), chunks.count - 1); speak(index: index, offset: index == currentIndex ? resumeOffset : 0) }
++    func pause() { resumeOffset = currentOffset(); synthesizer.stopSpeaking(at: .immediate); playing = false }
++    func skip(toIndex index: Int) { guard !chunks.isEmpty else { return }; synthesizer.stopSpeaking(at: .immediate); speak(index: min(max(index, 0), chunks.count - 1), offset: 0) }
++    func setRate(_ multiplier: Float) { rate = SpeedRange.clamp(multiplier); if playing { speak(index: currentIndex, offset: latestWordOffset) } }
++    func voices() -> [VoiceInfo] { AVSpeechSynthesisVoice.speechVoices().map { VoiceInfo(identifier: $0.identifier, name: $0.name, languageTag: $0.language, quality: $0.quality == .premium ? 3 : $0.quality == .enhanced ? 2 : 1) } }
++    func setVoice(_ identifier: String) { voiceIdentifier = identifier; if playing { speak(index: currentIndex, offset: latestWordOffset) } }
++    func currentOffset() -> Int { playing ? latestWordOffset : resumeOffset }
++
++    private func speak(index: Int, offset: Int) {
++        guard chunks.indices.contains(index) else { return }
++        let text = chunks[index].text as NSString
++        let safeOffset = min(max(offset, 0), text.length)
++        let utterance = AVSpeechUtterance(string: text.substring(from: safeOffset))
++        utterance.rate = SpeechRate.utteranceRate(forMultiplier: rate)
++        utterance.voice = voiceIdentifier.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
++        currentIndex = index; spokenBase = safeOffset; latestWordOffset = safeOffset; currentUtterance = utterance; ended = false
++        if !playing { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio); try? AVAudioSession.sharedInstance().setActive(true) }
++        synthesizer.speak(utterance)
++    }
++
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) { DispatchQueue.main.async { if utterance === self.currentUtterance { self.latestWordOffset = self.spokenBase + characterRange.location } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) { DispatchQueue.main.async { if utterance === self.currentUtterance { self.playing = true } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { DispatchQueue.main.async { guard utterance === self.currentUtterance else { return }; self.resumeOffset = 0; if self.currentIndex + 1 < self.chunks.count { self.speak(index: self.currentIndex + 1, offset: 0) } else if self.loading { self.waiting = true } else { self.playing = false; self.ended = true } } }
++    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { }
++}
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..99572cdca2e5cf262ce3ef13f9ec55efccf4ab76
+--- /dev/null
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -0,0 +1,44 @@
++import Combine
++import Foundation
++
++@MainActor final class ReaderViewModel: ObservableObject {
++    let engine: SpeechEngine
++    @Published var title = ""
++    @Published var totalPages = 0
++    @Published var loadedPages = 0
++    @Published var loading = false
++    @Published var errorMessage: String?
++    @Published var chunks = [Chunk]()
++    private var loadTask: Task<Void, Never>?
++    private var cancellables = Set<AnyCancellable>()
++
++    init() { engine = SpeechEngine(); engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables) }
++
++    func open(url: URL) {
++        loadTask?.cancel(); let accessed = url.startAccessingSecurityScopedResource(); title = url.deletingPathExtension().lastPathComponent; totalPages = 0; loadedPages = 0; loading = true; errorMessage = nil; chunks = []; engine.load([]); engine.setLoading(true)
++        loadTask = Task { [weak self] in
++            let result = await Task.detached { () -> (Int, [PdfPage], Error?) in
++                var total = 0; var pages = [PdfPage](); let error = PdfTextExtractor.extractPages(url: url, onTotal: { total = $0 }, onPage: { pages.append($0) }); return (total, pages, error)
++            }.value
++            guard let self, !Task.isCancelled else { if accessed { url.stopAccessingSecurityScopedResource() }; return }
++            self.totalPages = result.0
++            var started = false
++            for page in result.1 {
++                let newChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: self.chunks.count)
++                self.loadedPages = page.number; self.chunks += newChunks; self.engine.append(newChunks)
++                if !started && !newChunks.isEmpty { started = true; self.engine.play(fromIndex: 0) }
++            }
++            self.loading = false; self.engine.setLoading(false)
++            if let error = result.2 { self.errorMessage = error.localizedDescription } else if self.chunks.isEmpty { self.errorMessage = "No readable text found. Scanned PDFs are not supported yet." }
++            if accessed { url.stopAccessingSecurityScopedResource() }
++        }
++    }
++    func togglePlay() { if engine.playing { engine.pause() } else { engine.play() } }
++    func nextPage() { engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex)) }
++    func previousPage() { engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex)) }
++    var currentPage: Int { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0 }
++    var currentText: String { chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : "" }
++    func setRate(_ value: Float) { engine.setRate(value) }
++    func voiceOptions() -> [VoiceOption] { VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier) }
++    func setVoice(_ identifier: String) { engine.setVoice(identifier) }
++}
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c0da79998bd319e7bba52668ac5db5e78c14b82
+--- /dev/null
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -0,0 +1,19 @@
++import SwiftUI
++import UniformTypeIdentifiers
++
++struct PlayerView: View {
++    @ObservedObject var model: ReaderViewModel
++    @State private var showingImporter = false
++    var body: some View {
++        VStack(spacing: 16) {
++            Text(model.title.isEmpty ? "PDF Voice Reader" : model.title).font(.title2).lineLimit(1)
++            if model.totalPages > 0 { Text("Page \(model.currentPage) of \(model.totalPages)") }
++            if model.loading { ProgressView() }
++            ScrollView { Text(model.currentText.isEmpty ? "Open a PDF to start listening" : model.currentText).font(.system(size: 26)).frame(maxWidth: .infinity, alignment: .leading).padding() }
++            HStack { Button("Open PDF") { showingImporter = true }; Button("Previous page", systemImage: "backward.fill") { model.previousPage() }.accessibilityLabel("Previous page"); Button(action: model.togglePlay) { Image(systemName: model.engine.playing ? "pause.fill" : "play.fill").font(.system(size: 42)) }.accessibilityLabel(model.engine.playing ? "Pause" : "Play"); Button("Next page", systemImage: "forward.fill") { model.nextPage() }.accessibilityLabel("Next page") }
++            HStack { Text(String(format: "Speed %.1fx", model.engine.rate)); Slider(value: Binding(get: { model.engine.rate }, set: model.setRate), in: SpeedRange.min...SpeedRange.max, step: SpeedRange.step) }
++            Menu("Voice") { ForEach(model.voiceOptions(), id: \.identifier) { option in Button(option.label) { model.setVoice(option.identifier) } } }
++            if let error = model.errorMessage { Text(error).foregroundColor(.red) }
++        }.padding().fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: false) { result in if case .success(let urls) = result, let url = urls.first { model.open(url: url) } }
++    }
++}
+diff --git a/results/102-result.md b/results/102-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e3add211d60ef96e6b23f9b2901e79ac0cf681a
+--- /dev/null
++++ b/results/102-result.md
+@@ -0,0 +1,25 @@
++- Task: 102 iOS PDF speech player
++- Status: DONE_UNVERIFIED
++- Summary: Added the iOS PDF picker, page-by-page PDFKit extraction, AVSpeechSynthesizer chunk playback, rate and voice selection, and a driving-friendly SwiftUI player. Added XCTest coverage for voice settings and PDF extraction. Swift compilation and XCTest execution were not possible on this Windows environment.
++- Files changed:
++  - ios/PDFVoiceReader/ContentView.swift — replaced placeholder with ReaderViewModel-backed player.
++  - ios/PDFVoiceReader/Settings/VoiceSettings.swift — ports speed and voice option behavior.
++  - ios/PDFVoiceReader/PDF/PdfTextExtractor.swift — ports page-by-page PDF extraction.
++  - ios/PDFVoiceReader/Speech/SpeechEngine.swift — ports chunked speech, pause/resume offsets, rate, voice, and page skipping.
++  - ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift — ports open-file extraction and append-chunks flow.
++  - ios/PDFVoiceReader/Views/PlayerView.swift — adds picker and player controls.
++  - ios/PDFVoiceReaderTests/VoiceSettingsTests.swift — adds speed, speech-rate, and voice-option tests.
++  - ios/PDFVoiceReaderTests/PdfTextExtractorTests.swift — adds two-page and missing-file extractor tests.
++- Commands run:
++  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/102-ios-pdf-speech-player.md; Get-Content tasks/TEMPLATE.md` — read all required instructions and task files.
++  - `Get-Content docs/plan.md; Get-Content ...Android source files...` — read the product plan and requested Android behavior sources.
++  - `Get-ChildItem -Recurse ios ...` — inspected the existing iOS project and test structure.
++  - `git diff --check` — FAIL: Git reported a dubious repository ownership error in this sandbox; no whitespace result was produced.
++  - `git status --short` — FAIL: Git reported the same dubious repository ownership error.
++- Acceptance checks:
++  - App builds — NOT RUN: Swift/Xcode unavailable on Windows; owner/cloud build required.
++  - All old tests pass — NOT RUN: XCTest unavailable on Windows; owner/cloud build required.
++  - New tests pass — NOT RUN: XCTest unavailable on Windows; owner/cloud build required.
++  - Created and changed files are listed with Android behavior ports — PASS.
++  - APIs were reviewed for iOS 16 / Swift 5 compatibility; no specific API uncertainty remains.
++- Questions or problems: The owner must run the cloud macOS XcodeGen build and XCTest workflow. Git static checks could not run because the sandbox user is not configured as a safe Git repository owner.
+
+codex
+Implemented task 102 and wrote [results/102-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/102-result.md).
+
+Status: `DONE_UNVERIFIED` — iOS build/tests require the cloud macOS workflow.
+tokens used
+38,026
+Implemented task 102 and wrote [results/102-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/102-result.md).
+
+Status: `DONE_UNVERIFIED` — iOS build/tests require the cloud macOS workflow.

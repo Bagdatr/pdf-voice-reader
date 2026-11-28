@@ -18,4 +18,5 @@
 
 | Task | Name | Status |
 | --- | --- | --- |
-| 101 | iOS scaffold and text pipeline port | DONE, unverified; waiting for the first cloud build (results/101-review.md) |
+| 101 | iOS scaffold and text pipeline port | DONE, verified by cloud build (green, 2026-11-27). Review in results/101-review.md |
+| 102 | PDF open, speech engine, basic player screen | DONE, unverified; Claude fixed 7 issues (results/102-review.md). Waiting for cloud build |
