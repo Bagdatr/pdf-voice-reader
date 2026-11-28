@@ -11,15 +11,30 @@ final class ReaderViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var chunks = [Chunk]()
 
+    private let audioSessionObserver: AudioSessionObserver
+    let sleepTimer = SleepTimer()
+    private var nowPlaying: NowPlayingController!
     private var extractionTask: Task<Void, Never>?
     private var loadID = 0
     private var started = false
     private var cancellables = Set<AnyCancellable>()
 
     init() {
+        audioSessionObserver = AudioSessionObserver(engine: engine)
         engine.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+                DispatchQueue.main.async { self?.updateNowPlaying() }
+            }
+            .store(in: &cancellables)
+        sleepTimer.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        nowPlaying = NowPlayingController(
+            engine: engine,
+            onNextPage: { [weak self] in self?.nextPage() },
+            onPreviousPage: { [weak self] in self?.previousPage() }
+        )
     }
 
     var currentPage: Int {
@@ -43,6 +58,7 @@ final class ReaderViewModel: ObservableObject {
         started = false
         engine.load([])
         engine.setLoading(true)
+        updateNowPlaying()
         let accessed = url.startAccessingSecurityScopedResource()
         extractionTask = Task.detached { [weak self] in
             var chunkCount = 0
@@ -90,9 +106,29 @@ final class ReaderViewModel: ObservableObject {
         engine.setVoice(identifier)
     }
 
+    func startSleepTimer(minutes: Int) {
+        sleepTimer.start(minutes: minutes) { [weak self] in
+            self?.engine.pause()
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTimer.cancel()
+    }
+
+    var sleepTimerText: String? {
+        guard let seconds = sleepTimer.remainingSeconds else { return nil }
+        return SleepTimerLabel.remaining(Int64(seconds) * 1000)
+    }
+
+    private func updateNowPlaying() {
+        nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing)
+    }
+
     private func handleTotal(_ total: Int, id: Int) {
         if id != loadID { return }
         totalPages = total
+        updateNowPlaying()
     }
 
     private func handlePage(_ number: Int, chunks pageChunks: [Chunk], id: Int) {

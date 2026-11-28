@@ -13,6 +13,7 @@ struct PlayerView: View {
             controls
             speedRow
             voiceMenu
+            sleepTimerMenu
             errorText
         }
         .padding()
@@ -98,6 +99,23 @@ struct PlayerView: View {
             }
         } label: {
             Label("Voice", systemImage: "speaker.wave.2")
+        }
+    }
+
+    private var sleepTimerMenu: some View {
+        Menu {
+            ForEach(SleepTimerOptions.minutes, id: \.self) { minutes in
+                Button("\(minutes) minutes") {
+                    model.startSleepTimer(minutes: minutes)
+                }
+            }
+            if model.sleepTimer.remainingSeconds != nil {
+                Button("Off") {
+                    model.cancelSleepTimer()
+                }
+            }
+        } label: {
+            Label(model.sleepTimerText ?? "Sleep timer", systemImage: "moon.zzz")
         }
     }
 

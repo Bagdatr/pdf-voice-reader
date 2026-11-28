@@ -19,4 +19,5 @@
 | Task | Name | Status |
 | --- | --- | --- |
 | 101 | iOS scaffold and text pipeline port | DONE, verified by cloud build (green, 2026-11-27). Review in results/101-review.md |
-| 102 | PDF open, speech engine, basic player screen | DONE, unverified; Claude fixed 7 issues (results/102-review.md). Waiting for cloud build |
+| 102 | PDF open, speech engine, basic player screen | DONE, verified by cloud build (green, 2026-11-27); Claude fixed 7 issues and 1 test (results/102-review.md) |
+| 103 | Lock screen controls, interruptions, sleep timer | DONE, unverified; Claude fixed 1 issue (results/103-review.md). Waiting for cloud build |

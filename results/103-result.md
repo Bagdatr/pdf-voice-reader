@@ -1,0 +1,22 @@
+- Task: 103 iOS background lockscreen timer
+- Status: DONE_UNVERIFIED
+- Summary: Added iOS audio interruption and route-change handling, lock-screen and Control Center playback commands, Now Playing metadata, and a date-based sleep timer. Extended the existing reader view model and player menu with the 15/30/60-minute timer options and ported the Android timer label tests and timer state tests. Swift compilation and XCTest execution require the owner's macOS cloud build.
+- Files changed:
+  - ios/PDFVoiceReader/Speech/AudioSessionObserver.swift — ports Android audio-focus loss and becoming-noisy pause behavior.
+  - ios/PDFVoiceReader/Speech/NowPlayingController.swift — ports media-session lock-screen and headset controls and exposes page metadata.
+  - ios/PDFVoiceReader/Timer/SleepTimerLabel.swift — ports SleepTimerLabel and SleepTimerOptions.
+  - ios/PDFVoiceReader/Timer/SleepTimer.swift — ports the Android end-time countdown and expiry callback.
+  - ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift — owns and forwards the observer, Now Playing controller, and timer state.
+  - ios/PDFVoiceReader/Views/PlayerView.swift — adds the sleep timer menu and remaining-time label.
+  - ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift — ports all Android label and option tests.
+  - ios/PDFVoiceReaderTests/SleepTimerTests.swift — adds start and cancel state tests.
+- Commands run:
+  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/103-ios-background-lockscreen-timer.md; Get-Content tasks/TEMPLATE.md` — read the required instructions and task format.
+  - `Get-Content docs/plan.md; Get-Content ...` — read the product plan, current iOS files, and Android reference implementations.
+  - `git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader diff --check` — passed; only line-ending warnings were reported.
+  - `git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader status --short` — showed the requested iOS files plus pre-existing task/status workspace files.
+  - `Test-Path xcodebuild` — `False`.
+- Acceptance checks:
+  - App builds on the macOS cloud runner — NOT RUN LOCALLY; owner must verify.
+  - All old and new XCTest tests pass on the macOS cloud runner — NOT RUN LOCALLY; owner must verify.
+- Questions or problems: No unresolved design questions. The MediaPlayer remote-command target registration/removal and iOS 16 Swift API compatibility should be confirmed by the required cloud build.

@@ -1,0 +1,1499 @@
+Task: 103
+Started: 2026-11-28T02:07:25.952Z
+Finished: 2026-11-28T02:10:22.000Z
+Exit code: 0
+Result file written: true
+
+ model.sleepTimer.remainingSeconds != nil {
++                Button("Off") {
++                    model.cancelSleepTimer()
++                }
++            }
++        } label: {
++            Label(model.sleepTimerText ?? "Sleep timer", systemImage: "moon.zzz")
++        }
++    }
++
+     @ViewBuilder
+     private var errorText: some View {
+         if let message = model.errorMessage {
+
+codex
+The implementation is wired. I’m doing a source-level review now for Swift 5/iOS 16 API usage, formatting constraints, and accidental scope changes; as required by the repository instructions, I will not attempt a local Swift build on Windows.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --check; git status --short; Get-Content ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift; Get-Content ios/PDFVoiceReader/Speech/NowPlayingController.swift' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 613ms:
+warning: Not a git repository. Use --no-index to compare two paths outside a working tree
+usage: git diff --no-index [<options>] <path> <path>
+
+Diff output format options
+    -p, --patch           generate patch
+    -s, --no-patch        suppress diff output
+    -u                    generate patch
+    -U, --unified[=<n>]   generate diffs with <n> lines context
+    -W, --[no-]function-context
+                          generate diffs with <n> lines context
+    --raw                 generate the diff in raw format
+    --patch-with-raw      synonym for '-p --raw'
+    --patch-with-stat     synonym for '-p --stat'
+    --numstat             machine friendly --stat
+    --shortstat           output only the last line of --stat
+    -X, --dirstat[=<param1>,<param2>...]
+                          output the distribution of relative amount of changes for each sub-directory
+    --cumulative          synonym for --dirstat=cumulative
+    --dirstat-by-file[=<param1>,<param2>...]
+                          synonym for --dirstat=files,<param1>,<param2>...
+    --check               warn if changes introduce conflict markers or whitespace errors
+    --summary             condensed summary such as creations, renames and mode changes
+    --name-only           show only names of changed files
+    --name-status         show only names and status of changed files
+    --stat[=<width>[,<name-width>[,<count>]]]
+                          generate diffstat
+    --stat-width <width>  generate diffstat with a given width
+    --stat-name-width <width>
+                          generate diffstat with a given name width
+    --stat-graph-width <width>
+                          generate diffstat with a given graph width
+    --stat-count <count>  generate diffstat with limited lines
+    --[no-]compact-summary
+                          generate compact summary in diffstat
+    --binary              output a binary diff that can be applied
+    --[no-]full-index     show full pre- and post-image object names on the "index" lines
+    --[no-]color[=<when>] show colored diff
+    --ws-error-highlight <kind>
+                          highlight whitespace errors in the 'context', 'old' or 'new' lines in the diff
+    -z                    do not munge pathnames and use NULs as output field terminators in --raw or --numstat
+    --[no-]abbrev[=<n>]   use <n> digits to display object names
+    --src-prefix <prefix> show the given source prefix instead of "a/"
+    --dst-prefix <prefix> show the given destination prefix instead of "b/"
+    --line-prefix <prefix>
+                          prepend an additional prefix to every line of output
+    --no-prefix           do not show any source or destination prefix
+    --default-prefix      use default prefixes a/ and b/
+    --inter-hunk-context <n>
+                          show context between diff hunks up to the specified number of lines
+    --output-indicator-new <char>
+                          specify the character to indicate a new line instead of '+'
+    --output-indicator-old <char>
+                          specify the character to indicate an old line instead of '-'
+    --output-indicator-context <char>
+                          specify the character to indicate a context instead of ' '
+
+Diff rename options
+    -B, --break-rewrites[=<n>[/<m>]]
+                          break complete rewrite changes into pairs of delete and create
+    -M, --find-renames[=<n>]
+                          detect renames
+    -D, --irreversible-delete
+                          omit the preimage for deletes
+    -C, --find-copies[=<n>]
+                          detect copies
+    --[no-]find-copies-harder
+                          use unmodified files as source to find copies
+    --no-renames          disable rename detection
+    --[no-]rename-empty   use empty blobs as rename source
+    --[no-]follow         continue listing the history of a file beyond renames
+    -l <n>                prevent rename/copy detection if the number of rename/copy targets exceeds given limit
+
+Diff algorithm options
+    --minimal             produce the smallest possible diff
+    -w, --ignore-all-space
+                          ignore whitespace when comparing lines
+    -b, --ignore-space-change
+                          ignore changes in amount of whitespace
+    --ignore-space-at-eol ignore changes in whitespace at EOL
+    --ignore-cr-at-eol    ignore carrier-return at the end of line
+    --ignore-blank-lines  ignore changes whose lines are all blank
+    -I, --[no-]ignore-matching-lines <regex>
+                          ignore changes whose all lines match <regex>
+    --[no-]indent-heuristic
+                          heuristic to shift diff hunk boundaries for easy reading
+    --patience            generate diff using the "patience diff" algorithm
+    --histogram           generate diff using the "histogram diff" algorithm
+    --diff-algorithm <algorithm>
+                          choose a diff algorithm
+    --anchored <text>     generate diff using the "anchored diff" algorithm
+    --word-diff[=<mode>]  show word diff, using <mode> to delimit changed words
+    --word-diff-regex <regex>
+                          use <regex> to decide what a word is
+    --color-words[=<regex>]
+                          equivalent to --word-diff=color --word-diff-regex=<regex>
+    --[no-]color-moved[=<mode>]
+                          moved lines of code are colored differently
+    --[no-]color-moved-ws <mode>
+                          how white spaces are ignored in --color-moved
+
+Other diff options
+    --[no-]relative[=<prefix>]
+                          when run from subdir, exclude changes outside and show relative paths
+    -a, --[no-]text       treat all files as text
+    -R                    swap two inputs, reverse the diff
+    --[no-]exit-code      exit with 1 if there were differences, 0 otherwise
+    --[no-]quiet          disable all output of the program
+    --[no-]ext-diff       allow an external diff helper to be executed
+    --[no-]textconv       run external text conversion filters when comparing binary files
+    --ignore-submodules[=<when>]
+                          ignore changes to submodules in the diff generation
+    --submodule[=<format>]
+                          specify how differences in submodules are shown
+    --ita-invisible-in-index
+                          hide 'git add -N' entries from the index
+    --ita-visible-in-index
+                          treat 'git add -N' entries as real in the index
+    -S <string>           look for differences that change the number of occurrences of the specified string
+    -G <regex>            look for differences that change the number of occurrences of the specified regex
+    --pickaxe-all         show all changes in the changeset with -S or -G
+    --pickaxe-regex       treat <string> in -S as extended POSIX regular expression
+    -O <file>             control the order in which files appear in the output
+    --rotate-to <path>    show the change in the specified path first
+    --skip-to <path>      skip the output to the specified path
+    --find-object <object-id>
+                          look for differences that change the number of occurrences of the specified object
+    --diff-filter [(A|C|D|M|R|T|U|X|B)...[*]]
+                          select files by diff type
+    --output <file>       output to a specific file
+
+fatal: detected dubious ownership in repository at 'C:/Users/bagda/Documents/android_pdf_reader'
+'C:/Users/bagda/Documents/android_pdf_reader' is owned by:
+	DESKTOP-MSR54UH/bagda (S-1-5-21-2056458950-3917335170-16075615-1001)
+but the current user is:
+	DESKTOP-MSR54UH/CodexSandboxOffline (S-1-5-21-2056458950-3917335170-16075615-1005)
+To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/Users/bagda/Documents/android_pdf_reader
+import Combine
+import Foundation
+
+// All state is changed on the main thread only; background work hops back with DispatchQueue.main.
+final class ReaderViewModel: ObservableObject {
+    let engine = SpeechEngine()
+    @Published var title = ""
+    @Published var totalPages = 0
+    @Published var loadedPages = 0
+    @Published var loading = false
+    @Published var errorMessage: String?
+    @Published var chunks = [Chunk]()
+
+    private let audioSessionObserver: AudioSessionObserver
+    let sleepTimer = SleepTimer()
+    private var nowPlaying: NowPlayingController!
+    private var extractionTask: Task<Void, Never>?
+    private var loadID = 0
+    private var started = false
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        audioSessionObserver = AudioSessionObserver(engine: engine)
+        engine.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+                DispatchQueue.main.async { self?.updateNowPlaying() }
+            }
+            .store(in: &cancellables)
+        sleepTimer.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        nowPlaying = NowPlayingController(
+            engine: engine,
+            onNextPage: { [weak self] in self?.nextPage() },
+            onPreviousPage: { [weak self] in self?.previousPage() }
+        )
+    }
+
+    var currentPage: Int {
+        chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].page : 0
+    }
+
+    var currentText: String {
+        chunks.indices.contains(engine.currentIndex) ? chunks[engine.currentIndex].text : ""
+    }
+
+    func open(url: URL) {
+        extractionTask?.cancel()
+        loadID += 1
+        let id = loadID
+        title = url.deletingPathExtension().lastPathComponent
+        totalPages = 0
+        loadedPages = 0
+        loading = true
+        errorMessage = nil
+        chunks = []
+        started = false
+        engine.load([])
+        engine.setLoading(true)
+        updateNowPlaying()
+        let accessed = url.startAccessingSecurityScopedResource()
+        extractionTask = Task.detached { [weak self] in
+            var chunkCount = 0
+            let error = PdfTextExtractor.extractPages(
+                url: url,
+                onTotal: { total in
+                    DispatchQueue.main.async { self?.handleTotal(total, id: id) }
+                },
+                onPage: { page in
+                    let pageChunks = SentenceChunker.chunk(TextCleaner.clean(page.rawText), page: page.number, startIndex: chunkCount)
+                    chunkCount += pageChunks.count
+                    DispatchQueue.main.async { self?.handlePage(page.number, chunks: pageChunks, id: id) }
+                }
+            )
+            if accessed { url.stopAccessingSecurityScopedResource() }
+            DispatchQueue.main.async { self?.handleFinished(error, id: id) }
+        }
+    }
+
+    func togglePlay() {
+        if engine.playing {
+            engine.pause()
+        } else {
+            engine.play()
+        }
+    }
+
+    func nextPage() {
+        engine.skip(toIndex: PageNavigator.nextPageStart(chunks, currentIndex: engine.currentIndex))
+    }
+
+    func previousPage() {
+        engine.skip(toIndex: PageNavigator.previousPageStart(chunks, currentIndex: engine.currentIndex))
+    }
+
+    func setRate(_ value: Float) {
+        engine.setRate(value)
+    }
+
+    func voiceOptions() -> [VoiceOption] {
+        VoiceOptions.build(engine.voices(), languageTag: Locale.current.identifier)
+    }
+
+    func setVoice(_ identifier: String) {
+        engine.setVoice(identifier)
+    }
+
+    func startSleepTimer(minutes: Int) {
+        sleepTimer.start(minutes: minutes) { [weak self] in
+            self?.engine.pause()
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTimer.cancel()
+    }
+
+    var sleepTimerText: String? {
+        guard let seconds = sleepTimer.remainingSeconds else { return nil }
+        return SleepTimerLabel.remaining(Int64(seconds) * 1000)
+    }
+
+    private func updateNowPlaying() {
+        nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing)
+    }
+
+    private func handleTotal(_ total: Int, id: Int) {
+        if id != loadID { return }
+        totalPages = total
+    }
+
+    private func handlePage(_ number: Int, chunks pageChunks: [Chunk], id: Int) {
+        if id != loadID { return }
+        loadedPages = number
+        chunks += pageChunks
+        engine.append(pageChunks)
+        if !started && !pageChunks.isEmpty {
+            started = true
+            engine.play(fromIndex: 0)
+        }
+    }
+
+    private func handleFinished(_ error: Error?, id: Int) {
+        if id != loadID { return }
+        loading = false
+        engine.setLoading(false)
+        if let error = error {
+            errorMessage = error.localizedDescription
+        } else if chunks.isEmpty {
+            errorMessage = "No readable text found. Scanned PDFs are not supported yet."
+        }
+    }
+}
+import Foundation
+import MediaPlayer
+
+final class NowPlayingController {
+    private let engine: SpeechEngine
+    private var targets = [Any]()
+
+    init(engine: SpeechEngine, onNextPage: @escaping () -> Void, onPreviousPage: @escaping () -> Void) {
+        self.engine = engine
+        let commands = MPRemoteCommandCenter.shared()
+        targets.append(commands.playCommand.addTarget { [weak self] _ in
+            if let self = self, !self.engine.playing { self.engine.play() }
+            return .success
+        })
+        targets.append(commands.pauseCommand.addTarget { [weak self] _ in
+            self?.engine.pause()
+            return .success
+        })
+        targets.append(commands.togglePlayPauseCommand.addTarget { [weak self] _ in
+            guard let self = self else { return .success }
+            if self.engine.playing { self.engine.pause() } else { self.engine.play() }
+            return .success
+        })
+        targets.append(commands.nextTrackCommand.addTarget { _ in
+            onNextPage()
+            return .success
+        })
+        targets.append(commands.previousTrackCommand.addTarget { _ in
+            onPreviousPage()
+            return .success
+        })
+    }
+
+    deinit {
+        let commands = MPRemoteCommandCenter.shared()
+        targets.forEach { target in
+            commands.playCommand.removeTarget(target)
+            commands.pauseCommand.removeTarget(target)
+            commands.togglePlayPauseCommand.removeTarget(target)
+            commands.nextTrackCommand.removeTarget(target)
+            commands.previousTrackCommand.removeTarget(target)
+        }
+    }
+
+    func update(title: String, page: Int, totalPages: Int, playing: Bool) {
+        guard totalPages > 0 else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: title.isEmpty ? "PDF Voice Reader" : title,
+            MPMediaItemPropertyArtist: "Page \(page) of \(totalPages)",
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0
+        ]
+    }
+}
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\Speech\NowPlayingController.swift
+diff --git a/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift b/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2275b4a130da6b328c2aa6770911dc683de62c63
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift
+@@ -0,0 +1,17 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SleepTimerLabelTests: XCTestCase {
++    func testLabelsRemainingTime() {
++        XCTAssertEqual(SleepTimerLabel.remaining(0), "Off")
++        XCTAssertEqual(SleepTimerLabel.remaining(-1), "Off")
++        XCTAssertEqual(SleepTimerLabel.remaining(59999), "Less than 1 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(60000), "1 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(61000), "2 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(900000), "15 min left")
++    }
++
++    func testOptionsAreExpected() {
++        XCTAssertEqual(SleepTimerOptions.minutes, [15, 30, 60])
++    }
++}
+diff --git a/ios/PDFVoiceReaderTests/SleepTimerTests.swift b/ios/PDFVoiceReaderTests/SleepTimerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a0a6bd30133e75691435d0c5683a3caa4c53087
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/SleepTimerTests.swift
+@@ -0,0 +1,18 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SleepTimerTests: XCTestCase {
++    func testStartSetsRemainingSeconds() {
++        let timer = SleepTimer()
++        timer.start(minutes: 1) {}
++        XCTAssertTrue((59...60).contains(timer.remainingSeconds ?? 0))
++        timer.cancel()
++    }
++
++    func testCancelClearsRemainingSeconds() {
++        let timer = SleepTimer()
++        timer.start(minutes: 1) {}
++        timer.cancel()
++        XCTAssertNil(timer.remainingSeconds)
++    }
++}
+diff --git a/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift b/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3646828cfee7ca3d1779c731559bed3e02f3955
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift
+@@ -0,0 +1,54 @@
++import AVFoundation
++import Foundation
++
++final class AudioSessionObserver {
++    private let engine: SpeechEngine
++    private var resumeAfterInterruption = false
++    private var observers = [NSObjectProtocol]()
++
++    init(engine: SpeechEngine) {
++        self.engine = engine
++        let center = NotificationCenter.default
++        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] notification in
++            DispatchQueue.main.async {
++                self?.handleInterruption(notification)
++            }
++        })
++        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] notification in
++            DispatchQueue.main.async {
++                self?.handleRouteChange(notification)
++            }
++        })
++    }
++
++    deinit {
++        let center = NotificationCenter.default
++        observers.forEach { center.removeObserver($0) }
++    }
++
++    private func handleInterruption(_ notification: Notification) {
++        guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
++              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
++        if type == .began {
++            resumeAfterInterruption = engine.playing
++            if engine.playing {
++                engine.pause()
++            }
++        } else if type == .ended {
++            let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
++            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
++            if resumeAfterInterruption && options.contains(.shouldResume) {
++                engine.play()
++            }
++            resumeAfterInterruption = false
++        }
++    }
++
++    private func handleRouteChange(_ notification: Notification) {
++        guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
++              let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason),
++              reason == .oldDeviceUnavailable,
++              engine.playing else { return }
++        engine.pause()
++    }
++}
+diff --git a/ios/PDFVoiceReader/Speech/NowPlayingController.swift b/ios/PDFVoiceReader/Speech/NowPlayingController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f10279e1176a0748b811e380d9772da682fdc25c
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/NowPlayingController.swift
+@@ -0,0 +1,62 @@
++import Foundation
++import MediaPlayer
++
++final class NowPlayingController {
++    private let engine: SpeechEngine
++    private var targets = [Any]()
++
++    init(engine: SpeechEngine, onNextPage: @escaping () -> Void, onPreviousPage: @escaping () -> Void) {
++        self.engine = engine
++        let commands = MPRemoteCommandCenter.shared()
++        targets.append(commands.playCommand.addTarget { [weak self] _ in
++            if let self = self, !self.engine.playing {
++                self.engine.play()
++            }
++            return .success
++        })
++        targets.append(commands.pauseCommand.addTarget { [weak self] _ in
++            self?.engine.pause()
++            return .success
++        })
++        targets.append(commands.togglePlayPauseCommand.addTarget { [weak self] _ in
++            guard let self = self else { return .success }
++            if self.engine.playing {
++                self.engine.pause()
++            } else {
++                self.engine.play()
++            }
++            return .success
++        })
++        targets.append(commands.nextTrackCommand.addTarget { _ in
++            onNextPage()
++            return .success
++        })
++        targets.append(commands.previousTrackCommand.addTarget { _ in
++            onPreviousPage()
++            return .success
++        })
++    }
++
++    deinit {
++        let commands = MPRemoteCommandCenter.shared()
++        targets.forEach { target in
++            commands.playCommand.removeTarget(target)
++            commands.pauseCommand.removeTarget(target)
++            commands.togglePlayPauseCommand.removeTarget(target)
++            commands.nextTrackCommand.removeTarget(target)
++            commands.previousTrackCommand.removeTarget(target)
++        }
++    }
++
++    func update(title: String, page: Int, totalPages: Int, playing: Bool) {
++        guard totalPages > 0 else {
++            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
++            return
++        }
++        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
++            MPMediaItemPropertyTitle: title.isEmpty ? "PDF Voice Reader" : title,
++            MPMediaItemPropertyArtist: "Page \(page) of \(totalPages)",
++            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0
++        ]
++    }
++}
+diff --git a/ios/PDFVoiceReader/Timer/SleepTimer.swift b/ios/PDFVoiceReader/Timer/SleepTimer.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec6234e3210f1b6b37110b72a4af03b6d5e6d534
+--- /dev/null
++++ b/ios/PDFVoiceReader/Timer/SleepTimer.swift
+@@ -0,0 +1,43 @@
++import Combine
++import Foundation
++
++final class SleepTimer: ObservableObject {
++    @Published private(set) var remainingSeconds: Int?
++    private var timer: Timer?
++    private var endsAt: Date?
++    private var onExpired: (() -> Void)?
++
++    func start(minutes: Int, onExpired: @escaping () -> Void) {
++        cancel()
++        endsAt = Date().addingTimeInterval(TimeInterval(minutes * 60))
++        self.onExpired = onExpired
++        updateRemaining()
++        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
++            self?.updateRemaining()
++        }
++    }
++
++    func cancel() {
++        timer?.invalidate()
++        timer = nil
++        endsAt = nil
++        onExpired = nil
++        remainingSeconds = nil
++    }
++
++    private func updateRemaining() {
++        guard let endsAt = endsAt else { return }
++        let seconds = max(0, Int(ceil(endsAt.timeIntervalSinceNow)))
++        if seconds > 0 {
++            remainingSeconds = seconds
++            return
++        }
++        let expiration = onExpired
++        timer?.invalidate()
++        timer = nil
++        endsAt = nil
++        onExpired = nil
++        remainingSeconds = nil
++        expiration?()
++    }
++}
+diff --git a/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift b/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..469952c7e8307d55795581025cdc827f824218ba
+--- /dev/null
++++ b/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift
+@@ -0,0 +1,13 @@
++import Foundation
++
++enum SleepTimerLabel {
++    static func remaining(_ milliseconds: Int64) -> String {
++        if milliseconds <= 0 { return "Off" }
++        if milliseconds < 60000 { return "Less than 1 min left" }
++        return "\((milliseconds + 59999) / 60000) min left"
++    }
++}
++
++enum SleepTimerOptions {
++    static let minutes = [15, 30, 60]
++}
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+index d1e1bfe314219a166f95bd6a61de66a34e0c0915..0e567774d9ec5fcceed7cdf75c436601d5a6b9c4
+--- a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -11,15 +11,30 @@
+     @Published var errorMessage: String?
+     @Published var chunks = [Chunk]()
+ 
++    private let audioSessionObserver: AudioSessionObserver
++    let sleepTimer = SleepTimer()
++    private var nowPlaying: NowPlayingController!
+     private var extractionTask: Task<Void, Never>?
+     private var loadID = 0
+     private var started = false
+     private var cancellables = Set<AnyCancellable>()
+ 
+     init() {
++        audioSessionObserver = AudioSessionObserver(engine: engine)
+         engine.objectWillChange
++            .sink { [weak self] _ in
++                self?.objectWillChange.send()
++                DispatchQueue.main.async { self?.updateNowPlaying() }
++            }
++            .store(in: &cancellables)
++        sleepTimer.objectWillChange
+             .sink { [weak self] _ in self?.objectWillChange.send() }
+             .store(in: &cancellables)
++        nowPlaying = NowPlayingController(
++            engine: engine,
++            onNextPage: { [weak self] in self?.nextPage() },
++            onPreviousPage: { [weak self] in self?.previousPage() }
++        )
+     }
+ 
+     var currentPage: Int {
+@@ -43,6 +58,7 @@
+         started = false
+         engine.load([])
+         engine.setLoading(true)
++        updateNowPlaying()
+         let accessed = url.startAccessingSecurityScopedResource()
+         extractionTask = Task.detached { [weak self] in
+             var chunkCount = 0
+@@ -90,6 +106,25 @@
+         engine.setVoice(identifier)
+     }
+ 
++    func startSleepTimer(minutes: Int) {
++        sleepTimer.start(minutes: minutes) { [weak self] in
++            self?.engine.pause()
++        }
++    }
++
++    func cancelSleepTimer() {
++        sleepTimer.cancel()
++    }
++
++    var sleepTimerText: String? {
++        guard let seconds = sleepTimer.remainingSeconds else { return nil }
++        return SleepTimerLabel.remaining(Int64(seconds) * 1000)
++    }
++
++    private func updateNowPlaying() {
++        nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing)
++    }
++
+     private func handleTotal(_ total: Int, id: Int) {
+         if id != loadID { return }
+         totalPages = total
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+index ac7b0bc6047b4167e08d5166117981c86d214d98..d3996d2317f02098cc942afc9d2331f91d713b6d
+--- a/ios/PDFVoiceReader/Views/PlayerView.swift
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -13,6 +13,7 @@
+             controls
+             speedRow
+             voiceMenu
++            sleepTimerMenu
+             errorText
+         }
+         .padding()
+@@ -101,6 +102,23 @@
+         }
+     }
+ 
++    private var sleepTimerMenu: some View {
++        Menu {
++            ForEach(SleepTimerOptions.minutes, id: \.self) { minutes in
++                Button("\(minutes) minutes") {
++                    model.startSleepTimer(minutes: minutes)
++                }
++            }
++            if model.sleepTimer.remainingSeconds != nil {
++                Button("Off") {
++                    model.cancelSleepTimer()
++                }
++            }
++        } label: {
++            Label(model.sleepTimerText ?? "Sleep timer", systemImage: "moon.zzz")
++        }
++    }
++
+     @ViewBuilder
+     private var errorText: some View {
+         if let message = model.errorMessage {
+
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\ios\PDFVoiceReader\ViewModel\ReaderViewModel.swift
+diff --git a/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift b/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2275b4a130da6b328c2aa6770911dc683de62c63
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift
+@@ -0,0 +1,17 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SleepTimerLabelTests: XCTestCase {
++    func testLabelsRemainingTime() {
++        XCTAssertEqual(SleepTimerLabel.remaining(0), "Off")
++        XCTAssertEqual(SleepTimerLabel.remaining(-1), "Off")
++        XCTAssertEqual(SleepTimerLabel.remaining(59999), "Less than 1 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(60000), "1 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(61000), "2 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(900000), "15 min left")
++    }
++
++    func testOptionsAreExpected() {
++        XCTAssertEqual(SleepTimerOptions.minutes, [15, 30, 60])
++    }
++}
+diff --git a/ios/PDFVoiceReaderTests/SleepTimerTests.swift b/ios/PDFVoiceReaderTests/SleepTimerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a0a6bd30133e75691435d0c5683a3caa4c53087
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/SleepTimerTests.swift
+@@ -0,0 +1,18 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SleepTimerTests: XCTestCase {
++    func testStartSetsRemainingSeconds() {
++        let timer = SleepTimer()
++        timer.start(minutes: 1) {}
++        XCTAssertTrue((59...60).contains(timer.remainingSeconds ?? 0))
++        timer.cancel()
++    }
++
++    func testCancelClearsRemainingSeconds() {
++        let timer = SleepTimer()
++        timer.start(minutes: 1) {}
++        timer.cancel()
++        XCTAssertNil(timer.remainingSeconds)
++    }
++}
+diff --git a/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift b/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3646828cfee7ca3d1779c731559bed3e02f3955
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift
+@@ -0,0 +1,54 @@
++import AVFoundation
++import Foundation
++
++final class AudioSessionObserver {
++    private let engine: SpeechEngine
++    private var resumeAfterInterruption = false
++    private var observers = [NSObjectProtocol]()
++
++    init(engine: SpeechEngine) {
++        self.engine = engine
++        let center = NotificationCenter.default
++        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] notification in
++            DispatchQueue.main.async {
++                self?.handleInterruption(notification)
++            }
++        })
++        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] notification in
++            DispatchQueue.main.async {
++                self?.handleRouteChange(notification)
++            }
++        })
++    }
++
++    deinit {
++        let center = NotificationCenter.default
++        observers.forEach { center.removeObserver($0) }
++    }
++
++    private func handleInterruption(_ notification: Notification) {
++        guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
++              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
++        if type == .began {
++            resumeAfterInterruption = engine.playing
++            if engine.playing {
++                engine.pause()
++            }
++        } else if type == .ended {
++            let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
++            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
++            if resumeAfterInterruption && options.contains(.shouldResume) {
++                engine.play()
++            }
++            resumeAfterInterruption = false
++        }
++    }
++
++    private func handleRouteChange(_ notification: Notification) {
++        guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
++              let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason),
++              reason == .oldDeviceUnavailable,
++              engine.playing else { return }
++        engine.pause()
++    }
++}
+diff --git a/ios/PDFVoiceReader/Speech/NowPlayingController.swift b/ios/PDFVoiceReader/Speech/NowPlayingController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f10279e1176a0748b811e380d9772da682fdc25c
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/NowPlayingController.swift
+@@ -0,0 +1,62 @@
++import Foundation
++import MediaPlayer
++
++final class NowPlayingController {
++    private let engine: SpeechEngine
++    private var targets = [Any]()
++
++    init(engine: SpeechEngine, onNextPage: @escaping () -> Void, onPreviousPage: @escaping () -> Void) {
++        self.engine = engine
++        let commands = MPRemoteCommandCenter.shared()
++        targets.append(commands.playCommand.addTarget { [weak self] _ in
++            if let self = self, !self.engine.playing {
++                self.engine.play()
++            }
++            return .success
++        })
++        targets.append(commands.pauseCommand.addTarget { [weak self] _ in
++            self?.engine.pause()
++            return .success
++        })
++        targets.append(commands.togglePlayPauseCommand.addTarget { [weak self] _ in
++            guard let self = self else { return .success }
++            if self.engine.playing {
++                self.engine.pause()
++            } else {
++                self.engine.play()
++            }
++            return .success
++        })
++        targets.append(commands.nextTrackCommand.addTarget { _ in
++            onNextPage()
++            return .success
++        })
++        targets.append(commands.previousTrackCommand.addTarget { _ in
++            onPreviousPage()
++            return .success
++        })
++    }
++
++    deinit {
++        let commands = MPRemoteCommandCenter.shared()
++        targets.forEach { target in
++            commands.playCommand.removeTarget(target)
++            commands.pauseCommand.removeTarget(target)
++            commands.togglePlayPauseCommand.removeTarget(target)
++            commands.nextTrackCommand.removeTarget(target)
++            commands.previousTrackCommand.removeTarget(target)
++        }
++    }
++
++    func update(title: String, page: Int, totalPages: Int, playing: Bool) {
++        guard totalPages > 0 else {
++            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
++            return
++        }
++        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
++            MPMediaItemPropertyTitle: title.isEmpty ? "PDF Voice Reader" : title,
++            MPMediaItemPropertyArtist: "Page \(page) of \(totalPages)",
++            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0
++        ]
++    }
++}
+diff --git a/ios/PDFVoiceReader/Timer/SleepTimer.swift b/ios/PDFVoiceReader/Timer/SleepTimer.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec6234e3210f1b6b37110b72a4af03b6d5e6d534
+--- /dev/null
++++ b/ios/PDFVoiceReader/Timer/SleepTimer.swift
+@@ -0,0 +1,43 @@
++import Combine
++import Foundation
++
++final class SleepTimer: ObservableObject {
++    @Published private(set) var remainingSeconds: Int?
++    private var timer: Timer?
++    private var endsAt: Date?
++    private var onExpired: (() -> Void)?
++
++    func start(minutes: Int, onExpired: @escaping () -> Void) {
++        cancel()
++        endsAt = Date().addingTimeInterval(TimeInterval(minutes * 60))
++        self.onExpired = onExpired
++        updateRemaining()
++        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
++            self?.updateRemaining()
++        }
++    }
++
++    func cancel() {
++        timer?.invalidate()
++        timer = nil
++        endsAt = nil
++        onExpired = nil
++        remainingSeconds = nil
++    }
++
++    private func updateRemaining() {
++        guard let endsAt = endsAt else { return }
++        let seconds = max(0, Int(ceil(endsAt.timeIntervalSinceNow)))
++        if seconds > 0 {
++            remainingSeconds = seconds
++            return
++        }
++        let expiration = onExpired
++        timer?.invalidate()
++        timer = nil
++        endsAt = nil
++        onExpired = nil
++        remainingSeconds = nil
++        expiration?()
++    }
++}
+diff --git a/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift b/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..469952c7e8307d55795581025cdc827f824218ba
+--- /dev/null
++++ b/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift
+@@ -0,0 +1,13 @@
++import Foundation
++
++enum SleepTimerLabel {
++    static func remaining(_ milliseconds: Int64) -> String {
++        if milliseconds <= 0 { return "Off" }
++        if milliseconds < 60000 { return "Less than 1 min left" }
++        return "\((milliseconds + 59999) / 60000) min left"
++    }
++}
++
++enum SleepTimerOptions {
++    static let minutes = [15, 30, 60]
++}
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+index d1e1bfe314219a166f95bd6a61de66a34e0c0915..ef3ab71cda4fab2ddcc9732936bf60f5a6f8c7a6
+--- a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -11,15 +11,30 @@
+     @Published var errorMessage: String?
+     @Published var chunks = [Chunk]()
+ 
++    private let audioSessionObserver: AudioSessionObserver
++    let sleepTimer = SleepTimer()
++    private var nowPlaying: NowPlayingController!
+     private var extractionTask: Task<Void, Never>?
+     private var loadID = 0
+     private var started = false
+     private var cancellables = Set<AnyCancellable>()
+ 
+     init() {
++        audioSessionObserver = AudioSessionObserver(engine: engine)
+         engine.objectWillChange
++            .sink { [weak self] _ in
++                self?.objectWillChange.send()
++                DispatchQueue.main.async { self?.updateNowPlaying() }
++            }
++            .store(in: &cancellables)
++        sleepTimer.objectWillChange
+             .sink { [weak self] _ in self?.objectWillChange.send() }
+             .store(in: &cancellables)
++        nowPlaying = NowPlayingController(
++            engine: engine,
++            onNextPage: { [weak self] in self?.nextPage() },
++            onPreviousPage: { [weak self] in self?.previousPage() }
++        )
+     }
+ 
+     var currentPage: Int {
+@@ -43,6 +58,7 @@
+         started = false
+         engine.load([])
+         engine.setLoading(true)
++        updateNowPlaying()
+         let accessed = url.startAccessingSecurityScopedResource()
+         extractionTask = Task.detached { [weak self] in
+             var chunkCount = 0
+@@ -90,9 +106,29 @@
+         engine.setVoice(identifier)
+     }
+ 
++    func startSleepTimer(minutes: Int) {
++        sleepTimer.start(minutes: minutes) { [weak self] in
++            self?.engine.pause()
++        }
++    }
++
++    func cancelSleepTimer() {
++        sleepTimer.cancel()
++    }
++
++    var sleepTimerText: String? {
++        guard let seconds = sleepTimer.remainingSeconds else { return nil }
++        return SleepTimerLabel.remaining(Int64(seconds) * 1000)
++    }
++
++    private func updateNowPlaying() {
++        nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing)
++    }
++
+     private func handleTotal(_ total: Int, id: Int) {
+         if id != loadID { return }
+         totalPages = total
++        updateNowPlaying()
+     }
+ 
+     private func handlePage(_ number: Int, chunks pageChunks: [Chunk], id: Int) {
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+index ac7b0bc6047b4167e08d5166117981c86d214d98..d3996d2317f02098cc942afc9d2331f91d713b6d
+--- a/ios/PDFVoiceReader/Views/PlayerView.swift
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -13,6 +13,7 @@
+             controls
+             speedRow
+             voiceMenu
++            sleepTimerMenu
+             errorText
+         }
+         .padding()
+@@ -101,6 +102,23 @@
+         }
+     }
+ 
++    private var sleepTimerMenu: some View {
++        Menu {
++            ForEach(SleepTimerOptions.minutes, id: \.self) { minutes in
++                Button("\(minutes) minutes") {
++                    model.startSleepTimer(minutes: minutes)
++                }
++            }
++            if model.sleepTimer.remainingSeconds != nil {
++                Button("Off") {
++                    model.cancelSleepTimer()
++                }
++            }
++        } label: {
++            Label(model.sleepTimerText ?? "Sleep timer", systemImage: "moon.zzz")
++        }
++    }
++
+     @ViewBuilder
+     private var errorText: some View {
+         if let message = model.errorMessage {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader diff --check; git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader status --short; Test-Path xcodebuild' in C:\Users\bagda\Documents\android_pdf_reader
+ succeeded in 668ms:
+warning: in the working copy of 'ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'ios/PDFVoiceReader/Views/PlayerView.swift', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tasks/STATUS.md', LF will be replaced by CRLF the next time Git touches it
+ M ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+ M ios/PDFVoiceReader/Views/PlayerView.swift
+ M tasks/STATUS.md
+?? ios/PDFVoiceReader/Speech/AudioSessionObserver.swift
+?? ios/PDFVoiceReader/Speech/NowPlayingController.swift
+?? ios/PDFVoiceReader/Timer/
+?? ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift
+?? ios/PDFVoiceReaderTests/SleepTimerTests.swift
+?? tasks/103-ios-background-lockscreen-timer.md
+?? tasks/103.ready
+False
+
+codex
+Source review is complete: `git diff --check` passed, only the requested iOS files were changed by this task, and no local `xcodebuild` is available on this Windows machine. I’m writing the required result file now, including the unverified cloud-build acceptance status and the exact command output.
+apply patch
+patch: completed
+C:\Users\bagda\Documents\android_pdf_reader\results\103-result.md
+diff --git a/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift b/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2275b4a130da6b328c2aa6770911dc683de62c63
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift
+@@ -0,0 +1,17 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SleepTimerLabelTests: XCTestCase {
++    func testLabelsRemainingTime() {
++        XCTAssertEqual(SleepTimerLabel.remaining(0), "Off")
++        XCTAssertEqual(SleepTimerLabel.remaining(-1), "Off")
++        XCTAssertEqual(SleepTimerLabel.remaining(59999), "Less than 1 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(60000), "1 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(61000), "2 min left")
++        XCTAssertEqual(SleepTimerLabel.remaining(900000), "15 min left")
++    }
++
++    func testOptionsAreExpected() {
++        XCTAssertEqual(SleepTimerOptions.minutes, [15, 30, 60])
++    }
++}
+diff --git a/ios/PDFVoiceReaderTests/SleepTimerTests.swift b/ios/PDFVoiceReaderTests/SleepTimerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a0a6bd30133e75691435d0c5683a3caa4c53087
+--- /dev/null
++++ b/ios/PDFVoiceReaderTests/SleepTimerTests.swift
+@@ -0,0 +1,18 @@
++import XCTest
++@testable import PDFVoiceReader
++
++final class SleepTimerTests: XCTestCase {
++    func testStartSetsRemainingSeconds() {
++        let timer = SleepTimer()
++        timer.start(minutes: 1) {}
++        XCTAssertTrue((59...60).contains(timer.remainingSeconds ?? 0))
++        timer.cancel()
++    }
++
++    func testCancelClearsRemainingSeconds() {
++        let timer = SleepTimer()
++        timer.start(minutes: 1) {}
++        timer.cancel()
++        XCTAssertNil(timer.remainingSeconds)
++    }
++}
+diff --git a/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift b/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3646828cfee7ca3d1779c731559bed3e02f3955
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/AudioSessionObserver.swift
+@@ -0,0 +1,54 @@
++import AVFoundation
++import Foundation
++
++final class AudioSessionObserver {
++    private let engine: SpeechEngine
++    private var resumeAfterInterruption = false
++    private var observers = [NSObjectProtocol]()
++
++    init(engine: SpeechEngine) {
++        self.engine = engine
++        let center = NotificationCenter.default
++        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] notification in
++            DispatchQueue.main.async {
++                self?.handleInterruption(notification)
++            }
++        })
++        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] notification in
++            DispatchQueue.main.async {
++                self?.handleRouteChange(notification)
++            }
++        })
++    }
++
++    deinit {
++        let center = NotificationCenter.default
++        observers.forEach { center.removeObserver($0) }
++    }
++
++    private func handleInterruption(_ notification: Notification) {
++        guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
++              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
++        if type == .began {
++            resumeAfterInterruption = engine.playing
++            if engine.playing {
++                engine.pause()
++            }
++        } else if type == .ended {
++            let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
++            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
++            if resumeAfterInterruption && options.contains(.shouldResume) {
++                engine.play()
++            }
++            resumeAfterInterruption = false
++        }
++    }
++
++    private func handleRouteChange(_ notification: Notification) {
++        guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
++              let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason),
++              reason == .oldDeviceUnavailable,
++              engine.playing else { return }
++        engine.pause()
++    }
++}
+diff --git a/ios/PDFVoiceReader/Speech/NowPlayingController.swift b/ios/PDFVoiceReader/Speech/NowPlayingController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f10279e1176a0748b811e380d9772da682fdc25c
+--- /dev/null
++++ b/ios/PDFVoiceReader/Speech/NowPlayingController.swift
+@@ -0,0 +1,62 @@
++import Foundation
++import MediaPlayer
++
++final class NowPlayingController {
++    private let engine: SpeechEngine
++    private var targets = [Any]()
++
++    init(engine: SpeechEngine, onNextPage: @escaping () -> Void, onPreviousPage: @escaping () -> Void) {
++        self.engine = engine
++        let commands = MPRemoteCommandCenter.shared()
++        targets.append(commands.playCommand.addTarget { [weak self] _ in
++            if let self = self, !self.engine.playing {
++                self.engine.play()
++            }
++            return .success
++        })
++        targets.append(commands.pauseCommand.addTarget { [weak self] _ in
++            self?.engine.pause()
++            return .success
++        })
++        targets.append(commands.togglePlayPauseCommand.addTarget { [weak self] _ in
++            guard let self = self else { return .success }
++            if self.engine.playing {
++                self.engine.pause()
++            } else {
++                self.engine.play()
++            }
++            return .success
++        })
++        targets.append(commands.nextTrackCommand.addTarget { _ in
++            onNextPage()
++            return .success
++        })
++        targets.append(commands.previousTrackCommand.addTarget { _ in
++            onPreviousPage()
++            return .success
++        })
++    }
++
++    deinit {
++        let commands = MPRemoteCommandCenter.shared()
++        targets.forEach { target in
++            commands.playCommand.removeTarget(target)
++            commands.pauseCommand.removeTarget(target)
++            commands.togglePlayPauseCommand.removeTarget(target)
++            commands.nextTrackCommand.removeTarget(target)
++            commands.previousTrackCommand.removeTarget(target)
++        }
++    }
++
++    func update(title: String, page: Int, totalPages: Int, playing: Bool) {
++        guard totalPages > 0 else {
++            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
++            return
++        }
++        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
++            MPMediaItemPropertyTitle: title.isEmpty ? "PDF Voice Reader" : title,
++            MPMediaItemPropertyArtist: "Page \(page) of \(totalPages)",
++            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0
++        ]
++    }
++}
+diff --git a/ios/PDFVoiceReader/Timer/SleepTimer.swift b/ios/PDFVoiceReader/Timer/SleepTimer.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec6234e3210f1b6b37110b72a4af03b6d5e6d534
+--- /dev/null
++++ b/ios/PDFVoiceReader/Timer/SleepTimer.swift
+@@ -0,0 +1,43 @@
++import Combine
++import Foundation
++
++final class SleepTimer: ObservableObject {
++    @Published private(set) var remainingSeconds: Int?
++    private var timer: Timer?
++    private var endsAt: Date?
++    private var onExpired: (() -> Void)?
++
++    func start(minutes: Int, onExpired: @escaping () -> Void) {
++        cancel()
++        endsAt = Date().addingTimeInterval(TimeInterval(minutes * 60))
++        self.onExpired = onExpired
++        updateRemaining()
++        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
++            self?.updateRemaining()
++        }
++    }
++
++    func cancel() {
++        timer?.invalidate()
++        timer = nil
++        endsAt = nil
++        onExpired = nil
++        remainingSeconds = nil
++    }
++
++    private func updateRemaining() {
++        guard let endsAt = endsAt else { return }
++        let seconds = max(0, Int(ceil(endsAt.timeIntervalSinceNow)))
++        if seconds > 0 {
++            remainingSeconds = seconds
++            return
++        }
++        let expiration = onExpired
++        timer?.invalidate()
++        timer = nil
++        endsAt = nil
++        onExpired = nil
++        remainingSeconds = nil
++        expiration?()
++    }
++}
+diff --git a/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift b/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..469952c7e8307d55795581025cdc827f824218ba
+--- /dev/null
++++ b/ios/PDFVoiceReader/Timer/SleepTimerLabel.swift
+@@ -0,0 +1,13 @@
++import Foundation
++
++enum SleepTimerLabel {
++    static func remaining(_ milliseconds: Int64) -> String {
++        if milliseconds <= 0 { return "Off" }
++        if milliseconds < 60000 { return "Less than 1 min left" }
++        return "\((milliseconds + 59999) / 60000) min left"
++    }
++}
++
++enum SleepTimerOptions {
++    static let minutes = [15, 30, 60]
++}
+diff --git a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+index d1e1bfe314219a166f95bd6a61de66a34e0c0915..ef3ab71cda4fab2ddcc9732936bf60f5a6f8c7a6
+--- a/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
++++ b/ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift
+@@ -11,15 +11,30 @@
+     @Published var errorMessage: String?
+     @Published var chunks = [Chunk]()
+ 
++    private let audioSessionObserver: AudioSessionObserver
++    let sleepTimer = SleepTimer()
++    private var nowPlaying: NowPlayingController!
+     private var extractionTask: Task<Void, Never>?
+     private var loadID = 0
+     private var started = false
+     private var cancellables = Set<AnyCancellable>()
+ 
+     init() {
++        audioSessionObserver = AudioSessionObserver(engine: engine)
+         engine.objectWillChange
++            .sink { [weak self] _ in
++                self?.objectWillChange.send()
++                DispatchQueue.main.async { self?.updateNowPlaying() }
++            }
++            .store(in: &cancellables)
++        sleepTimer.objectWillChange
+             .sink { [weak self] _ in self?.objectWillChange.send() }
+             .store(in: &cancellables)
++        nowPlaying = NowPlayingController(
++            engine: engine,
++            onNextPage: { [weak self] in self?.nextPage() },
++            onPreviousPage: { [weak self] in self?.previousPage() }
++        )
+     }
+ 
+     var currentPage: Int {
+@@ -43,6 +58,7 @@
+         started = false
+         engine.load([])
+         engine.setLoading(true)
++        updateNowPlaying()
+         let accessed = url.startAccessingSecurityScopedResource()
+         extractionTask = Task.detached { [weak self] in
+             var chunkCount = 0
+@@ -90,9 +106,29 @@
+         engine.setVoice(identifier)
+     }
+ 
++    func startSleepTimer(minutes: Int) {
++        sleepTimer.start(minutes: minutes) { [weak self] in
++            self?.engine.pause()
++        }
++    }
++
++    func cancelSleepTimer() {
++        sleepTimer.cancel()
++    }
++
++    var sleepTimerText: String? {
++        guard let seconds = sleepTimer.remainingSeconds else { return nil }
++        return SleepTimerLabel.remaining(Int64(seconds) * 1000)
++    }
++
++    private func updateNowPlaying() {
++        nowPlaying?.update(title: title, page: currentPage, totalPages: totalPages, playing: engine.playing)
++    }
++
+     private func handleTotal(_ total: Int, id: Int) {
+         if id != loadID { return }
+         totalPages = total
++        updateNowPlaying()
+     }
+ 
+     private func handlePage(_ number: Int, chunks pageChunks: [Chunk], id: Int) {
+diff --git a/ios/PDFVoiceReader/Views/PlayerView.swift b/ios/PDFVoiceReader/Views/PlayerView.swift
+index ac7b0bc6047b4167e08d5166117981c86d214d98..d3996d2317f02098cc942afc9d2331f91d713b6d
+--- a/ios/PDFVoiceReader/Views/PlayerView.swift
++++ b/ios/PDFVoiceReader/Views/PlayerView.swift
+@@ -13,6 +13,7 @@
+             controls
+             speedRow
+             voiceMenu
++            sleepTimerMenu
+             errorText
+         }
+         .padding()
+@@ -101,6 +102,23 @@
+         }
+     }
+ 
++    private var sleepTimerMenu: some View {
++        Menu {
++            ForEach(SleepTimerOptions.minutes, id: \.self) { minutes in
++                Button("\(minutes) minutes") {
++                    model.startSleepTimer(minutes: minutes)
++                }
++            }
++            if model.sleepTimer.remainingSeconds != nil {
++                Button("Off") {
++                    model.cancelSleepTimer()
++                }
++            }
++        } label: {
++            Label(model.sleepTimerText ?? "Sleep timer", systemImage: "moon.zzz")
++        }
++    }
++
+     @ViewBuilder
+     private var errorText: some View {
+         if let message = model.errorMessage {
+diff --git a/results/103-result.md b/results/103-result.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ebe398ea3c5bd166317aeb5a8e27bc7f64c3f4c1
+--- /dev/null
++++ b/results/103-result.md
+@@ -0,0 +1,22 @@
++- Task: 103 iOS background lockscreen timer
++- Status: DONE_UNVERIFIED
++- Summary: Added iOS audio interruption and route-change handling, lock-screen and Control Center playback commands, Now Playing metadata, and a date-based sleep timer. Extended the existing reader view model and player menu with the 15/30/60-minute timer options and ported the Android timer label tests and timer state tests. Swift compilation and XCTest execution require the owner's macOS cloud build.
++- Files changed:
++  - ios/PDFVoiceReader/Speech/AudioSessionObserver.swift — ports Android audio-focus loss and becoming-noisy pause behavior.
++  - ios/PDFVoiceReader/Speech/NowPlayingController.swift — ports media-session lock-screen and headset controls and exposes page metadata.
++  - ios/PDFVoiceReader/Timer/SleepTimerLabel.swift — ports SleepTimerLabel and SleepTimerOptions.
++  - ios/PDFVoiceReader/Timer/SleepTimer.swift — ports the Android end-time countdown and expiry callback.
++  - ios/PDFVoiceReader/ViewModel/ReaderViewModel.swift — owns and forwards the observer, Now Playing controller, and timer state.
++  - ios/PDFVoiceReader/Views/PlayerView.swift — adds the sleep timer menu and remaining-time label.
++  - ios/PDFVoiceReaderTests/SleepTimerLabelTests.swift — ports all Android label and option tests.
++  - ios/PDFVoiceReaderTests/SleepTimerTests.swift — adds start and cancel state tests.
++- Commands run:
++  - `Get-Content AGENTS.md; Get-Content DECISIONS.md; Get-Content tasks/103-ios-background-lockscreen-timer.md; Get-Content tasks/TEMPLATE.md` — read the required instructions and task format.
++  - `Get-Content docs/plan.md; Get-Content ...` — read the product plan, current iOS files, and Android reference implementations.
++  - `git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader diff --check` — passed; only line-ending warnings were reported.
++  - `git -c safe.directory=C:/Users/bagda/Documents/android_pdf_reader status --short` — showed the requested iOS files plus pre-existing task/status workspace files.
++  - `Test-Path xcodebuild` — `False`.
++- Acceptance checks:
++  - App builds on the macOS cloud runner — NOT RUN LOCALLY; owner must verify.
++  - All old and new XCTest tests pass on the macOS cloud runner — NOT RUN LOCALLY; owner must verify.
++- Questions or problems: No unresolved design questions. The MediaPlayer remote-command target registration/removal and iOS 16 Swift API compatibility should be confirmed by the required cloud build.
+
+codex
+Implemented Task 103 and created [results/103-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/103-result.md).
+
+Status: `DONE_UNVERIFIED`
+
+Added lock-screen controls, audio interruption handling, sleep timer, UI menu, and XCTest coverage. `git diff --check` passed; cloud macOS build/tests remain required.
+tokens used
+39,274
+Implemented Task 103 and created [results/103-result.md](C:/Users/bagda/Documents/android_pdf_reader/results/103-result.md).
+
+Status: `DONE_UNVERIFIED`
+
+Added lock-screen controls, audio interruption handling, sleep timer, UI menu, and XCTest coverage. `git diff --check` passed; cloud macOS build/tests remain required.
