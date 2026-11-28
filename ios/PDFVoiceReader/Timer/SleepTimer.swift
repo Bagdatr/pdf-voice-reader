@@ -26,8 +26,8 @@ final class SleepTimer: ObservableObject {
     }
 
     private func updateRemaining() {
-        guard let endsAt = endsAt else { return }
-        let seconds = max(0, Int(ceil(endsAt.timeIntervalSinceNow)))
+        guard let end = endsAt else { return }
+        let seconds = max(0, Int(ceil(end.timeIntervalSinceNow)))
         if seconds > 0 {
             remainingSeconds = seconds
             return
