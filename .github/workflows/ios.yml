@@ -35,3 +35,37 @@ jobs:
         with:
           name: ios-build-log
           path: ios-build.log
+
+  ipa:
+    # Manual only: run it from the Actions tab (Run workflow) to save macOS minutes.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build unsigned app for iPhone
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build -project PDFVoiceReader.xcodeproj -scheme PDFVoiceReader -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO 2>&1 | tee ../ipa-build.log
+      - name: Package ipa
+        working-directory: ios
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/PDFVoiceReader.app Payload/
+          zip -r PDFVoiceReader.ipa Payload
+      - name: Upload ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDFVoiceReader-ipa
+          path: ios/PDFVoiceReader.ipa
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa-build-log
+          path: ipa-build.log

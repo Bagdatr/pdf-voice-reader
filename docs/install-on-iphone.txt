@@ -1,0 +1,29 @@
+How to install PDF Voice Reader on an iPhone (test version)
+
+What you need
+- A Windows PC or a Mac
+- Your iPhone and a charging cable
+- Your Apple ID (the free one is fine)
+
+Steps
+1. On the computer, go to sideloadly.io and install Sideloadly.
+   Windows only: also install iTunes from apple.com (not from the Microsoft Store).
+2. On the iPhone, turn on Developer Mode: Settings > Privacy & Security > Developer Mode. The phone will restart.
+   (If you do not see it yet, do step 4 first, then come back to this step.)
+3. Connect the iPhone to the computer with the cable. Tap "Trust" on the phone.
+4. Open Sideloadly. Type your Apple ID email. Drag the file PDFVoiceReader.ipa into the Sideloadly window. Click Start and type your Apple ID password when it asks.
+5. On the iPhone: Settings > General > VPN & Device Management > tap your Apple ID > Trust.
+6. Open the app "PDF Voice Reader" on the home screen.
+
+Good to know
+- With a free Apple ID the app stops opening after 7 days. To fix it, repeat step 4 with the same file.
+- A free Apple ID allows only 3 apps installed this way at the same time.
+- This is a test version. Please tell me what does not work.
+
+What to test
+1. Tap Choose PDF, pick a PDF from Files. It should start reading aloud.
+2. Lock the screen. It should keep reading, and the lock screen should show play/pause.
+3. Change the speed and the voice.
+4. Close the app, open it again, tap the PDF under Recent files. It should continue where it stopped.
+5. In WhatsApp or Files, share a PDF to "PDF Voice Reader".
+6. Try the sleep timer.
